@@ -103,7 +103,7 @@ void DrawMainMenu() {
     if (ImGui::Button("Edit hotkeys")) g_hotkeyEditorUi = true;
 
     ImGui::TextUnformatted("Selected target:");
-    ImGui::Text("%s", g_cidToName(g_gameObjectRef, g_gameObjectRef, g_selected.kind, g_selected.id));
+    ImGui::Text("%s", CidName(g_selected.kind, g_selected.id));
     {
         short ty = 0, tx = 0;
         if (g_playerTileY) std::memcpy(&ty, g_playerTileY, sizeof(ty));
@@ -150,7 +150,7 @@ void DrawMainMenu() {
                                       ? IM_COL32(200, 50, 200, 255)
                                       : IM_COL32(50, 200, 50, 255);
                 ImGui::PushStyleColor(ImGuiCol_Text, col);
-                ImGui::Text("%s", g_cidToName(g_gameObjectRef, g_gameObjectRef, ref->kind, ref->id));
+                ImGui::Text("%s", CidName(ref->kind, ref->id));
                 ImGui::PopStyleColor();
                 ++i;
             }
@@ -169,7 +169,7 @@ void DrawMainMenu() {
             ImGui::SameLine();
 
             const Cid r = mob->ref;
-            const char* name = g_cidToName(g_gameObjectRef, g_gameObjectRef, mob->kind, mob->id);
+            const char* name = CidName(mob->kind, mob->id);
             if (mob->kind == g_selected.kind && r.id == g_selected.id) {
                 ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 50, 200, 255));
                 ImGui::Text("%s", name);

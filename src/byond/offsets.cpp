@@ -16,14 +16,14 @@ void* FindByondExport(const char* name) {
 
 HMODULE         g_hostModulePtr   = GetModuleHandleA("dreamseeker.exe");
 HMODULE         g_byondcoreModule = GetModuleHandleA("byondcore.dll");
-ByondWorld*     g_mapWorld        = reinterpret_cast<ByondWorld*>(reinterpret_cast<char*>(g_byondcoreModule) + 0x413d60);
-ByondObjRec***  g_objTableA       = reinterpret_cast<ByondObjRec***>(reinterpret_cast<char*>(g_byondcoreModule) + 0x414140);
-ByondObjRec***  g_objTableB       = reinterpret_cast<ByondObjRec***>(reinterpret_cast<char*>(g_byondcoreModule) + 0x414144);
-ByondTypeRec*** g_typeTable       = reinterpret_cast<ByondTypeRec***>(reinterpret_cast<char*>(g_byondcoreModule) + 0x414190);
-int*            g_typeEntryCount  = reinterpret_cast<int*>(reinterpret_cast<char*>(g_byondcoreModule) + 0x414194);
-short*          g_selfX           = reinterpret_cast<short*>(reinterpret_cast<char*>(g_byondcoreModule) + 0x412b40);
-short*          g_playerTileY     = reinterpret_cast<short*>(reinterpret_cast<char*>(g_byondcoreModule) + 0x412b44);
-ByondGameObj**  g_gameObjectRef   = reinterpret_cast<ByondGameObj**>(reinterpret_cast<char*>(g_byondcoreModule) + 0x414524);
+ByondWorld*     g_mapWorld        = nullptr;
+ByondObjRec***  g_objTableA       = nullptr;
+ByondObjRec***  g_objTableB       = nullptr;
+ByondTypeRec*** g_typeTable       = nullptr;
+int*            g_typeEntryCount  = nullptr;
+short*          g_selfX           = nullptr;
+short*          g_playerTileY     = nullptr;
+ByondGameObj**  g_gameObjectRef   = nullptr;
 
 long(__thiscall* g_getByondVersion)(void*) =
     reinterpret_cast<long(__thiscall*)(void*)>(FindByondExport("?GetByondVersion@ByondLib@@QAEJXZ"));
@@ -48,11 +48,9 @@ ClickFn oGenMouseDownCommand =
 ClickFn oGenMouseUp =
     reinterpret_cast<ClickFn>(FindByondExport("?GenMouseUpCommand@DungClient@@QAEHABUMouseParams@@@Z"));
 
-void* oBlocked = reinterpret_cast<char*>(g_hostModulePtr) + 0x43aa0;
-bool (*oLoadMap)(int, int, int, int) =
-    reinterpret_cast<bool (*)(int, int, int, int)>(reinterpret_cast<char*>(g_byondcoreModule) + 0x2e2b0);
-int(__thiscall* oClientWndMsg)(void*, int, int, int) =
-    reinterpret_cast<int(__thiscall*)(void*, int, int, int)>(reinterpret_cast<char*>(g_hostModulePtr) + 0xeba0);
+void* oBlocked = nullptr;
+bool (*oLoadMap)(int, int, int, int) = nullptr;
+int(__thiscall* oClientWndMsg)(void*, int, int, int) = nullptr;
 
 ByondTypeRec* TypeRecord(int idx) {
     if (!g_typeEntryCount || !g_typeTable || !*g_typeTable) return nullptr;
@@ -76,8 +74,16 @@ ByondTypeRec* LookupObject(Cid r) {
     return TypeRecord(obj->typeIndex);
 }
 
+const char* CidName(int kind, int id) {
+    if (!g_cidToName || !g_gameObjectRef || !*g_gameObjectRef) return "";
+    const char* name = g_cidToName(g_gameObjectRef, g_gameObjectRef, kind, id);
+    return name ? name : "";
+}
+
 const char* ObjectName(Wrapper* e) {
-    return !e->typeRec ? g_cidToName(g_gameObjectRef, g_gameObjectRef, e->kind, e->id) : e->typeRec->name;
+    if (e->typeRec) return e->typeRec->name;
+    if (!g_cidToName || !g_gameObjectRef || !*g_gameObjectRef) return nullptr;
+    return g_cidToName(g_gameObjectRef, g_gameObjectRef, e->kind, e->id);
 }
 
 bool NameHas(Wrapper* e, const char* s) {
@@ -105,6 +111,7 @@ bool IsLightingPlaneName(Wrapper* e) {
 
 std::vector<Wrapper*> BuildPlanes() {
     std::vector<Wrapper*> planes;
+    if (!g_mapWorld || !g_mapWorld->records) return planes;
     const short cnt = static_cast<short>(g_mapWorld->planeCount);
     for (int i = 0; i < cnt; i++) {
         ByondDisplayRec* rec = &g_mapWorld->records[i];
@@ -150,7 +157,7 @@ bool FindOffsets() {
             ++n;
         }
     };
-    fn(oBlocked, "dreamseeker.exe", "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC ?? ?? ?? ?? A1 ?? ?? ?? ?? 33 C5 89 45 F0 53 56 57 50 8D 45 F4 64 A3 00 00 00 00 33 DB");
+    fn(oBlocked, "dreamseeker.exe", "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC ?? ?? ?? ?? A1 ?? ?? ?? ?? 33 C5 89 45 F0 53 56 57 50 8D 45 F4 64 A3 00 00 00 00 33 ??");
     fn(oLoadMap, "byondcore.dll", "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC ?? ?? ?? ?? A1 ?? ?? ?? ?? 33 C5 89 45 F0 56 57 50 8D 45 F4 64 A3 00 00 00 00 8B 7D ?? BE");
     fn(oClientWndMsg, "dreamseeker.exe", "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 8B F9 89 7D F0");
     return n == 11;

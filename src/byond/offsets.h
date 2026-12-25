@@ -37,12 +37,16 @@ extern void* oBlocked;
 extern bool (*oLoadMap)(int, int, int, int);
 extern int(__thiscall* oClientWndMsg)(void*, int, int, int);
 
-inline void ReadPlayerCid(long long* out) { g_pGetDefaultStatCid(out); }
+inline void ReadPlayerCid(long long* out) {
+    if (g_pGetDefaultStatCid) g_pGetDefaultStatCid(out);
+    else if (out)             *out = 0;
+}
 
 bool FindOffsets();
 
 ByondTypeRec* TypeRecord(int idx);
 ByondTypeRec* LookupObject(Cid r);
+const char*   CidName(int kind, int id);
 const char*   ObjectName(Wrapper* e);
 bool          NameHas(Wrapper* e, const char* s);
 bool          NameIs(Wrapper* e, const char* s);

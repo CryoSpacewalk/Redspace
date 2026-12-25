@@ -101,6 +101,10 @@ Wrapper* FindBestAimbotTarget(int x, int y, unsigned long long exempt) {
 } // namespace
 
 bool RedirectClick(int x, int y, bool timed, unsigned char mods, unsigned long long exempt) {
+    if (!g_gameObjectRef || !g_selfX || !g_playerTileY) return false;
+    if (!oMouseMovedCommand || !oOnHoverFunc || !oGenMouseDownCommand || !oGenMouseUp || !oGenClickCommand)
+        return false;
+
     const long long now =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
             .count();
@@ -162,7 +166,6 @@ unsigned long long PickAimbotTarget(unsigned long long /*exempt*/) {
 }
 
 void BuildFrameObjects() {
-    const short nPlanes = static_cast<short>(g_mapWorld->planeCount);
     g_curMobs.clear();
     g_curObjVec.clear();
     for (Wrapper* w : g_framePlanes) delete w;
@@ -174,6 +177,8 @@ void BuildFrameObjects() {
     for (Wrapper* w : g_wrappers) delete w;
     g_wrappers.clear();
 
+    if (!g_mapWorld || !g_mapWorld->records) return;
+    const short nPlanes = static_cast<short>(g_mapWorld->planeCount);
     g_framePlanes = BuildPlanes();
 
     std::unordered_set<unsigned long long> seen;
@@ -216,7 +221,7 @@ void FramePass() {
     g_buildTimer.Add(static_cast<double>((tBuilt - tBuild).count()) / 1000.0);
 
     unsigned long long aimTarget = 0;
-    if (g_autoClickMode && (!g_holdPrimaryEnabled || g_haveCursor) &&
+    if (g_autoClickMode && g_selfX && g_playerTileY && (!g_holdPrimaryEnabled || g_haveCursor) &&
         (!g_needTarget || (g_selected.id | g_selected.kind))) {
         RedirectClick(*g_selfX, *g_playerTileY, true, 1, 0);
     }
