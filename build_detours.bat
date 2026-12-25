@@ -8,8 +8,8 @@ cd /d "%~dp0"
 if not defined VSDEVCMD (
   set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
   if exist "%VSWHERE%" (
-    for /f "usebackq delims=" %%P in (`"%VSWHERE%" -latest -products * -property installationPath`) do (
-      if exist "%%P\VC\Tools\MSVC" if exist "%%P\Common7\Tools\VsDevCmd.bat" set "VSDEVCMD=%%P\Common7\Tools\VsDevCmd.bat"
+    for /f "usebackq delims=" %%P in (`"%VSWHERE%" -sort -products * -property installationPath`) do (
+      if not defined VSDEVCMD if exist "%%P\VC\Tools\MSVC" if exist "%%P\Common7\Tools\VsDevCmd.bat" set "VSDEVCMD=%%P\Common7\Tools\VsDevCmd.bat"
     )
   )
 )

@@ -26,7 +26,7 @@ section-by-section with the original:
 | Linker map | `out\h.map` | Not generated |
 | Debug info | None | Embedded `/Z7` objects and a `.pdb` (`/DEBUG`) |
 | PE timestamp | Pinned to the original's value | Real link time |
-| Shared | `/O2 /Oy- /MD /GL /LTCG /EHsc`, C++20, Unicode | Same in Release, plus `/OPT:REF /OPT:ICF` (MSBuild also adds `/Gy /Oi`) |
+| Shared | `/O2 /Oy- /MD /GL /LTCG /EHsc`, C++20, Unicode | Same in Release, plus `/OPT:REF /OPT:ICF /Gy /Oi` |
 
 > **Note:** If you are tracing a behavioural difference back to the original, first rule out these settings (most often
 > `/GS`, `/sdl` and RTTI) before suspecting the source.
@@ -38,8 +38,8 @@ section-by-section with the original:
   `ByondLib::GetByondBuild()` returns **`>= 1667`** (`0x683`). Otherwise it logs the build and shows
   `"Offsets invalid for your build, use 1667 or newer"`.
 - Compatibility with later BYOND builds depends on:
-  1. All **11 lookups** in `FindOffsets()` (`src/byond/offsets.cpp`) succeeding: byte-signature scans of
-     `byondcore.dll` / `dreamseeker.exe` plus the exported functions listed below.
+  1. All **11 byte-signature scans** in `FindOffsets()` (`src/byond/offsets.cpp`) succeeding against
+     `byondcore.dll` and `dreamseeker.exe`.
   2. BYOND's internal struct layouts staying compatible. They are checked with `static_assert` in
      `src/byond/byond_types.h` (`ByondDisplayRec` size `0xd8`, `ByondWorld`, `ByondTypeRec`, `ByondGameObj`,
      `ByondClientView`, `ByondClickParams`, `ClickRec`).
