@@ -7,6 +7,7 @@
 #include <windows.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -29,6 +30,7 @@ struct Hotkey {
     void DrawEditor(const char* iniPath);
 };
 
+extern std::mutex                              g_hotkeyMutex;
 extern bool                                    g_recordingKey;
 extern std::string                             g_captureKeyName;
 extern std::unordered_map<std::string, Hotkey*> g_hotkeyLookup;
@@ -37,3 +39,5 @@ extern std::vector<std::unique_ptr<Hotkey>>    g_allHotkeys;
 const char* KeyName(UINT vk);
 void        CreateDefaultHotkeys(const char* iniPath);
 bool        RunHotkey(const Hotkey& h);
+bool        TryCaptureHotkey(DWORD vk);
+bool        DispatchHotkey(DWORD vk, bool shift, bool ctrl, bool alt);

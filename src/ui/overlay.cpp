@@ -6,8 +6,9 @@
 #include <backends/imgui_impl_win32.h>
 #include <kiero.h>
 
-#include <cstdio>
-#include <string>
+#include <atomic>
+#include <mutex>
+#include <vector>
 
 #include "core/console.h"
 #include "core/hotkeys.h"
@@ -15,8 +16,8 @@
 #include "ui/cozette_font.inc"
 #include "ui/menu.h"
 
-bool g_uiVisible = true;
-bool g_mouse45Held = false;
+std::atomic<bool> g_uiVisible{ true };
+std::atomic<bool> g_mouse45Held{ false };
 
 namespace {
 
@@ -27,10 +28,79 @@ ResetFn   oReset = nullptr;
 PresentFn oPresent = nullptr;
 WNDPROC   g_oWndProc = nullptr;
 
-bool g_modShift = false;
-bool g_modCtrl  = false;
-bool g_modAlt   = false;
-int  g_mouseDownMask = 0;
+// Bit 0 = left key, bit 1 = right key; releasing one side does not clear the other.
+std::atomic<int>  g_shiftMask{ 0 };
+std::atomic<int>  g_ctrlMask{ 0 };
+std::atomic<int>  g_altMask{ 0 };
+std::atomic<int>  g_winMask{ 0 };
+
+std::atomic<bool> g_wantCaptureMouse{ false };
+std::atomic<bool> g_wantCaptureKeyboard{ false };
+
+enum class InputEventKind { MouseButton, MouseWheel, Key, Mod, Char, Focus };
+
+struct PendingInputEvent {
+    InputEventKind kind = InputEventKind::Focus;
+    int            button = 0;
+    bool           down = false;
+    float          wheelX = 0.0f;
+    float          wheelY = 0.0f;
+    ImGuiKey       key = ImGuiKey_None;
+    int            nativeVk = 0;
+    int            nativeScancode = 0;
+    unsigned short utf16 = 0;
+};
+
+std::mutex                     g_inputMutex;
+std::vector<PendingInputEvent> g_inputQueue;
+
+void EnqueueInput(const PendingInputEvent& ev) {
+    if (!g_uiVisible.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> lock(g_inputMutex);
+    g_inputQueue.push_back(ev);
+}
+
+void DrainInputQueue(ImGuiIO& io) {
+    std::vector<PendingInputEvent> pending;
+    {
+        std::lock_guard<std::mutex> lock(g_inputMutex);
+        pending.swap(g_inputQueue);
+    }
+    for (const PendingInputEvent& ev : pending) {
+        switch (ev.kind) {
+        case InputEventKind::MouseButton:
+            io.AddMouseButtonEvent(ev.button, ev.down);
+            break;
+        case InputEventKind::MouseWheel:
+            io.AddMouseWheelEvent(ev.wheelX, ev.wheelY);
+            break;
+        case InputEventKind::Key:
+            io.AddKeyEvent(ev.key, ev.down);
+            io.SetKeyEventNativeData(ev.key, ev.nativeVk, ev.nativeScancode);
+            break;
+        case InputEventKind::Mod:
+            io.AddKeyEvent(ev.key, ev.down);
+            break;
+        case InputEventKind::Char:
+            io.AddInputCharacterUTF16(ev.utf16);
+            break;
+        case InputEventKind::Focus:
+            io.AddFocusEvent(ev.down);
+            break;
+        }
+    }
+}
+
+void ClearPendingInput() {
+    std::lock_guard<std::mutex> lock(g_inputMutex);
+    g_inputQueue.clear();
+}
+
+bool UpdateModifierMask(std::atomic<int>& mask, int bit, bool down) {
+    if (down)
+        return (mask.fetch_or(bit, std::memory_order_relaxed) | bit) != 0;
+    return (mask.fetch_and(~bit, std::memory_order_relaxed) & ~bit) != 0;
+}
 
 void ApplyStyle() {
     ImGuiStyle& st = ImGui::GetStyle();
@@ -77,7 +147,9 @@ void ApplyStyle() {
     st.Colors[ImGuiCol_PopupBg]              = ImVec4(0.20f, 0.22f, 0.27f, 0.90f);
 }
 
-ImGuiKey VkToImGuiKey(DWORD vk, DWORD scancode) {
+ImGuiKey VkToImGuiKey(DWORD vk, DWORD scancode, DWORD flags) {
+    if (vk == VK_RETURN && (flags & LLKHF_EXTENDED))
+        return ImGuiKey_KeypadEnter;
     switch (vk) {
     case VK_TAB:        return ImGuiKey_Tab;
     case VK_LEFT:       return ImGuiKey_LeftArrow;
@@ -194,12 +266,18 @@ ImGuiKey VkToImGuiKey(DWORD vk, DWORD scancode) {
 LRESULT CALLBACK SubclassProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_SETFOCUS:
-    case WM_KILLFOCUS:
-        g_modShift = g_modCtrl = g_modAlt = false;
-        g_mouseDownMask = 0;
-        if (ImGui::GetCurrentContext())
-            ImGui::GetIO().AddFocusEvent(msg == WM_SETFOCUS);
+    case WM_KILLFOCUS: {
+        g_shiftMask.store(0, std::memory_order_relaxed);
+        g_ctrlMask.store(0, std::memory_order_relaxed);
+        g_altMask.store(0, std::memory_order_relaxed);
+        g_winMask.store(0, std::memory_order_relaxed);
+        g_mouse45Held.store(false, std::memory_order_relaxed);
+        PendingInputEvent ev{};
+        ev.kind = InputEventKind::Focus;
+        ev.down = (msg == WM_SETFOCUS);
+        EnqueueInput(ev);
         break;
+    }
     }
     return CallWindowProcW(g_oWndProc, h, msg, wp, lp);
 }
@@ -212,19 +290,6 @@ HRESULT __stdcall hkReset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     return hr;
 }
 
-Hotkey* FindBinding(WPARAM msg, const KBDLLHOOKSTRUCT* k) {
-    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
-        if (k->vkCode) {
-            char key[64];
-            std::snprintf(key, sizeof(key), "%lu%d%d%d", k->vkCode, g_modShift ? 1 : 0, g_modCtrl ? 1 : 0, g_modAlt ? 1 : 0);
-            const auto it = g_hotkeyLookup.find(key);
-            if (it != g_hotkeyLookup.end())
-                return it->second;
-        }
-    }
-    return nullptr;
-}
-
 bool OurProcessHasFocus() {
     HWND fg = GetForegroundWindow();
     DWORD pid = 0;
@@ -233,8 +298,7 @@ bool OurProcessHasFocus() {
 }
 
 int ForwardToImGui(unsigned msg, void* data, bool isMouse) {
-    if (!ImGui::GetCurrentContext()) return 0;
-    ImGuiIO& io = ImGui::GetIO();
+    const bool uiVisible = g_uiVisible.load(std::memory_order_relaxed);
 
     if (isMouse) {
         auto* ms = static_cast<MSLLHOOKSTRUCT*>(data);
@@ -247,30 +311,44 @@ int ForwardToImGui(unsigned msg, void* data, bool isMouse) {
             if (msg == WM_RBUTTONDOWN || msg == WM_RBUTTONDBLCLK) b = 1;
             else if (msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK) b = 2;
             else if (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONDBLCLK) {
-                g_mouse45Held = true;
+                g_mouse45Held.store(true, std::memory_order_relaxed);
                 b = (HIWORD(ms->mouseData) != 1) + 3;
             }
-            g_mouseDownMask |= (1 << b);
-            io.AddMouseButtonEvent(b, true);
-            return (io.WantCaptureMouse && g_uiVisible) ? 1 : 0;
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::MouseButton;
+            ev.button = b;
+            ev.down = true;
+            EnqueueInput(ev);
+            return (g_wantCaptureMouse.load(std::memory_order_relaxed) && uiVisible) ? 1 : 0;
         }
         case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_MBUTTONUP: case WM_XBUTTONUP: {
             int b = (msg == WM_RBUTTONUP) ? 1 : 0;
             if (msg == WM_MBUTTONUP) b = 2;
             else if (msg == WM_XBUTTONUP) {
-                g_mouse45Held = false;
+                g_mouse45Held.store(false, std::memory_order_relaxed);
                 b = (HIWORD(ms->mouseData) != 1) + 3;
             }
-            g_mouseDownMask &= ~(1 << b);
-            io.AddMouseButtonEvent(b, false);
-            return (io.WantCaptureMouse && g_uiVisible) ? 1 : 0;
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::MouseButton;
+            ev.button = b;
+            ev.down = false;
+            EnqueueInput(ev);
+            return (g_wantCaptureMouse.load(std::memory_order_relaxed) && uiVisible) ? 1 : 0;
         }
-        case WM_MOUSEWHEEL:
-            io.AddMouseWheelEvent(0.0f, static_cast<float>(static_cast<short>(HIWORD(ms->mouseData))) / 120.0f);
+        case WM_MOUSEWHEEL: {
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::MouseWheel;
+            ev.wheelY = static_cast<float>(static_cast<short>(HIWORD(ms->mouseData))) / 120.0f;
+            EnqueueInput(ev);
             return 0;
-        case WM_MOUSEHWHEEL:
-            io.AddMouseWheelEvent(static_cast<float>(static_cast<short>(HIWORD(ms->mouseData))) / 120.0f, 0.0f);
+        }
+        case WM_MOUSEHWHEEL: {
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::MouseWheel;
+            ev.wheelX = static_cast<float>(static_cast<short>(HIWORD(ms->mouseData))) / 120.0f;
+            EnqueueInput(ev);
             return 0;
+        }
         default:
             return 0;
         }
@@ -285,40 +363,69 @@ int ForwardToImGui(unsigned msg, void* data, bool isMouse) {
             return 0;
 
         if (kb->vkCode == VK_LCONTROL || kb->vkCode == VK_RCONTROL) {
-            g_modCtrl = down;
-            io.AddKeyEvent(ImGuiMod_Ctrl, down);
+            const bool any = UpdateModifierMask(g_ctrlMask, kb->vkCode == VK_LCONTROL ? 1 : 2, down);
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::Mod;
+            ev.key = ImGuiMod_Ctrl;
+            ev.down = any;
+            EnqueueInput(ev);
         }
         if (kb->vkCode == VK_LSHIFT || kb->vkCode == VK_RSHIFT) {
-            g_modShift = down;
-            io.AddKeyEvent(ImGuiMod_Shift, down);
+            const bool any = UpdateModifierMask(g_shiftMask, kb->vkCode == VK_LSHIFT ? 1 : 2, down);
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::Mod;
+            ev.key = ImGuiMod_Shift;
+            ev.down = any;
+            EnqueueInput(ev);
         }
         if (kb->vkCode == VK_LMENU || kb->vkCode == VK_RMENU) {
-            g_modAlt = down;
-            io.AddKeyEvent(ImGuiMod_Alt, down);
+            const bool any = UpdateModifierMask(g_altMask, kb->vkCode == VK_LMENU ? 1 : 2, down);
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::Mod;
+            ev.key = ImGuiMod_Alt;
+            ev.down = any;
+            EnqueueInput(ev);
         }
-        if (kb->vkCode == VK_LWIN || kb->vkCode == VK_RWIN)
-            io.AddKeyEvent(ImGuiMod_Super, down);
-
-        const ImGuiKey key = VkToImGuiKey(kb->vkCode, kb->scanCode);
-        if (key != ImGuiKey_None) {
-            io.AddKeyEvent(key, down);
-            io.SetKeyEventNativeData(key, static_cast<int>(kb->vkCode), static_cast<int>(kb->scanCode));
+        if (kb->vkCode == VK_LWIN || kb->vkCode == VK_RWIN) {
+            const bool any = UpdateModifierMask(g_winMask, kb->vkCode == VK_LWIN ? 1 : 2, down);
+            PendingInputEvent ev{};
+            ev.kind = InputEventKind::Mod;
+            ev.key = ImGuiMod_Super;
+            ev.down = any;
+            EnqueueInput(ev);
         }
 
-        if (down) {
-            BYTE ks[256]{};
-            if (GetKeyboardState(ks)) {
-                WCHAR out[12]{};
-                const int n = ToUnicodeEx(kb->vkCode, kb->scanCode, ks, out, 10, 2, GetKeyboardLayout(0));
-                if (n > 0) {
-                    for (int i = 0; i < n && i < 10; i++) {
-                        if (out[i] > 0)
-                            io.AddInputCharacterUTF16(out[i]);
+        if (uiVisible) {
+            const ImGuiKey key = VkToImGuiKey(kb->vkCode, kb->scanCode, kb->flags);
+            if (key != ImGuiKey_None) {
+                PendingInputEvent ev{};
+                ev.kind = InputEventKind::Key;
+                ev.key = key;
+                ev.down = down;
+                ev.nativeVk = static_cast<int>(kb->vkCode);
+                ev.nativeScancode = static_cast<int>(kb->scanCode);
+                EnqueueInput(ev);
+            }
+
+            if (down) {
+                BYTE ks[256]{};
+                if (GetKeyboardState(ks)) {
+                    WCHAR out[12]{};
+                    const int n = ToUnicodeEx(kb->vkCode, kb->scanCode, ks, out, 10, 2, GetKeyboardLayout(0));
+                    if (n > 0) {
+                        for (int i = 0; i < n && i < 10; i++) {
+                            if (out[i] > 0) {
+                                PendingInputEvent ev{};
+                                ev.kind = InputEventKind::Char;
+                                ev.utf16 = static_cast<unsigned short>(out[i]);
+                                EnqueueInput(ev);
+                            }
+                        }
                     }
                 }
             }
         }
-        return (io.WantCaptureKeyboard && g_uiVisible) ? 2 : 1;
+        return (g_wantCaptureKeyboard.load(std::memory_order_relaxed) && uiVisible) ? 2 : 1;
     }
     default:
         return 0;
@@ -342,20 +449,15 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wp, LPARAM lp) {
     const int r = ForwardToImGui(static_cast<unsigned>(wp), reinterpret_cast<void*>(lp), false);
     if (r) {
         auto* k = reinterpret_cast<KBDLLHOOKSTRUCT*>(lp);
-        if (g_recordingKey) {
-            const DWORD vk = k->vkCode;
-            if (vk) {
-                const auto it = g_hotkeyLookup.find(g_captureKeyName);
-                if (it != g_hotkeyLookup.end())
-                    it->second->vk_code = static_cast<int>(vk);
-                g_recordingKey = false;
-                g_captureKeyName.clear();
+        const bool isKeyDown = (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN);
+        if (isKeyDown) {
+            if (TryCaptureHotkey(k->vkCode))
                 return 1;
-            }
-        } else {
-            if (Hotkey* h = FindBinding(wp, k)) {
-                if (RunHotkey(*h)) return 1;
-            }
+            const bool shift = g_shiftMask.load(std::memory_order_relaxed) != 0;
+            const bool ctrl  = g_ctrlMask.load(std::memory_order_relaxed) != 0;
+            const bool alt   = g_altMask.load(std::memory_order_relaxed) != 0;
+            if (DispatchHotkey(k->vkCode, shift, ctrl, alt))
+                return 1;
         }
         if (r == 2) return 1;
     }
@@ -404,20 +506,29 @@ HRESULT __stdcall hkPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b,
         io.Fonts->AddFontFromMemoryCompressedBase85TTF(cozette_compressed_data_base85, 13.0f, &cfg);
     }
 
-    if (g_uiVisible) {
+    static bool wasVisible = false;
+    const bool uiVisible = g_uiVisible.load(std::memory_order_relaxed);
+    if (uiVisible) {
+        ImGuiIO& io = ImGui::GetIO();
         ImGui::GetStyle().FontScaleMain = g_fontScale;
         dev->BeginScene();
         ImGui_ImplDX9_NewFrame();
-        ImGui_ImplWin32_NewFrame();
 
-        if (g_gameClientPtr && g_clientWindowMain) {
+        // Suppress ImGui_ImplWin32_UpdateMouseData's un-offset cursor event; we submit the
+        // viewport-adjusted cursor position ourselves right after.
+        io.SetAppAcceptingEvents(false);
+        ImGui_ImplWin32_NewFrame();
+        io.SetAppAcceptingEvents(true);
+
+        if (g_clientWindowMain && OurProcessHasFocus()) {
             POINT pos{};
             if (GetCursorPos(&pos) && ScreenToClient(static_cast<HWND>(g_clientWindowMain), &pos)) {
-                ImGui::GetIO().AddMousePosEvent(
-                    static_cast<float>(pos.x - g_gameClientPtr->viewportX),
-                    static_cast<float>(pos.y - g_gameClientPtr->viewportY));
+                const int vx = g_gameClientPtr ? g_gameClientPtr->viewportX : 0;
+                const int vy = g_gameClientPtr ? g_gameClientPtr->viewportY : 0;
+                io.AddMousePosEvent(static_cast<float>(pos.x - vx), static_cast<float>(pos.y - vy));
             }
         }
+        DrainInputQueue(io);
 
         ImGui::NewFrame();
         DrawMainMenu();
@@ -425,6 +536,20 @@ HRESULT __stdcall hkPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b,
         ImGui::Render();
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
         dev->EndScene();
+
+        g_wantCaptureMouse.store(io.WantCaptureMouse, std::memory_order_relaxed);
+        g_wantCaptureKeyboard.store(io.WantCaptureKeyboard, std::memory_order_relaxed);
+        wasVisible = true;
+    } else {
+        g_wantCaptureMouse.store(false, std::memory_order_relaxed);
+        g_wantCaptureKeyboard.store(false, std::memory_order_relaxed);
+        ClearPendingInput();
+        if (wasVisible && ImGui::GetCurrentContext()) {
+            ImGuiIO& io = ImGui::GetIO();
+            io.ClearEventsQueue();
+            io.ClearInputKeys();
+            wasVisible = false;
+        }
     }
     return oPresent(dev, a, b, w, r);
 }

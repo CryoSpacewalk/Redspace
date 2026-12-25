@@ -6,7 +6,9 @@
 #endif
 #include <windows.h>
 
-extern bool g_uiVisible;
-extern bool g_mouse45Held;
+#include <atomic>
+
+extern std::atomic<bool> g_uiVisible;
+extern std::atomic<bool> g_mouse45Held;
 
 DWORD WINAPI UiThread(LPVOID);
