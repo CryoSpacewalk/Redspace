@@ -5,6 +5,8 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -61,6 +63,15 @@ std::string BackupConfigPath(const std::string& dir) {
     return p;
 }
 
+template <size_t N>
+void CopyTruncated(char (&dst)[N], const char* src) {
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    strncpy_s(dst, N, src, _TRUNCATE);
+}
+
 unsigned CidOf(const char* p, int n) {
     unsigned crc = 0xFFFFFFFFu;
     for (const char* e = p + n; p != e; ++p)
@@ -107,6 +118,7 @@ void Config::WriteDefaults() const {
 }
 
 void Config::FillMissing() {
+    if (path.empty()) return;
     for (const auto& [key, value] : defs) {
         if (ReadIniString(section, key, "undefined", path) == "undefined") {
             Log("%s [Config] Missing key %s", key.c_str());
@@ -163,6 +175,11 @@ void Config::Load() {
     if (!found && !FileExists(path))
         Log("%s [error] Backup config not created, fuck you, I guess");
 
+    if (path.empty()) {
+        vals = defs;
+        return;
+    }
+
     char tmp[8]{};
     if (GetPrivateProfileSectionA("spoof", tmp, sizeof(tmp), path.c_str()) != 0)
         MigrateOldSpoofSection();
@@ -210,6 +227,7 @@ bool Config::GetBool(const std::string& k, bool dflt) {
 
 void Config::Set(const std::string& k, const std::string& v) {
     vals[k] = v;
+    if (path.empty()) return;
     WritePrivateProfileStringA(section.c_str(), k.c_str(), v.c_str(), path.c_str());
 }
 
@@ -220,9 +238,10 @@ void LoadConfig() {
     g_cheatEnabled = g_config.GetBool("cheat-enabled", true);
     g_enableSpoof  = g_config.GetBool("spoofer-enabled", true);
 
-    strcpy_s(g_activeHashStr, sizeof(g_activeHashStr), g_config.Get("md5-hash", {}).c_str());
-    g_safeguard   = g_config.GetBool("safeguard", false);
-    g_fontScale   = g_config.GetFloat("font-size", 1.0f);
+    CopyTruncated(g_activeHashStr, g_config.Get("md5-hash", {}).c_str());
+    g_safeguard = g_config.GetBool("safeguard", false);
+    const float rawFontScale = g_config.GetFloat("font-size", 1.0f);
+    g_fontScale   = std::isfinite(rawFontScale) ? std::clamp(rawFontScale, 0.5f, 4.0f) : 1.0f;
     g_uiAutoStart = g_config.GetBool("autoinject-ui", true);
 
     if (std::strcmp(g_activeHashStr, "1") == 0) {
@@ -230,7 +249,7 @@ void LoadConfig() {
         g_config.Set("md5-hash", g_config.hashBuf);
     }
     if (std::strcmp(g_activeHashStr, "0") == 0 || std::strcmp(g_activeHashStr, "1") == 0)
-        strcpy_s(g_activeHashStr, sizeof(g_activeHashStr), g_config.hashBuf);
+        CopyTruncated(g_activeHashStr, g_config.hashBuf);
 
     const unsigned long targetCid = g_config.GetULong("target-cid", 0);
     if constexpr (kEnableCidReverser) {
@@ -239,7 +258,7 @@ void LoadConfig() {
     } else {
         (void)targetCid;
     }
-    strcpy_s(g_cachedHashHex, sizeof(g_cachedHashHex), g_config.Get("cached-hash", {}).c_str());
+    CopyTruncated(g_cachedHashHex, g_config.Get("cached-hash", {}).c_str());
 
     CreateDefaultHotkeys(g_config.path.c_str());
 
