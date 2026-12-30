@@ -173,7 +173,7 @@ void Config::Load() {
     }
 
     if (!found && !FileExists(path))
-        Log("%s [error] Backup config not created, fuck you, I guess");
+        Log("%s [error] Backup config not created");
 
     if (path.empty()) {
         vals = defs;

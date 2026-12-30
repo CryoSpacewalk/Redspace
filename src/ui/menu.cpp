@@ -70,7 +70,6 @@ void DrawMainMenu() {
                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoResize);
         ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + 400.0f);
-        ImGui::TextUnformatted("Made for griefers by griefers.");
         ImGui::TextUnformatted("Tested on local builds: Colonial Marines, Monkeystation, Aurora\n");
         ImGui::TextUnformatted("Please don't use this to compensate for lack of skill.\n");
         ImGui::TextUnformatted("\n");

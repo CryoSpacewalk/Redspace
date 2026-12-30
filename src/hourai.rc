@@ -14,8 +14,8 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "3rd Separate Assault Brigade"
-            VALUE "FileDescription", "ab3.army"
+            VALUE "CompanyName", "ByondRedemption"
+            VALUE "FileDescription", "byond.redemption"
             VALUE "InternalName", "Hourai"
             VALUE "LegalCopyright", "Oriental Magician (C) 2026"
             VALUE "ProductName", "Hourai"
