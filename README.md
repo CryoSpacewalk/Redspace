@@ -9,7 +9,7 @@ of `hourai.dll` with **zero copied bytes** from the original binary and **zero c
 | Branch | Purpose | Output |
 | --- | --- | --- |
 | **`master`** (this branch) | Ongoing Redspace development: installer integration, config/UI overhaul, bug fixes, dependency upgrades. | `redspace.dll` + self-contained `redspace.exe`. **Not** byte-identical to original `hourai.dll`. |
-| **[`bitperfect`](https://github.com/CryoSpacewalk/openhourai/tree/bitperfect)** | Preserved reference snapshot of the original `hourai.dll`. | Bit-identical to original `hourai.dll` (SHA256 `5D86590766FAAEBAA0EF472C43887E4D6092D235D55E323DD54E293AFC911ED6`, 386,560 bytes) when built with its pinned toolchain. |
+| **[`bitperfect`](https://github.com/CryoSpacewalk/Redspace/tree/bitperfect)** | Preserved reference snapshot of the original `hourai.dll`. | Bit-identical to original `hourai.dll` (SHA256 `5D86590766FAAEBAA0EF472C43887E4D6092D235D55E323DD54E293AFC911ED6`, 386,560 bytes) when built with its pinned toolchain. |
 
 ### How `master` differs from `bitperfect`
 
