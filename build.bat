@@ -3,7 +3,7 @@ rem Builds out\<Config>\redspace.dll and self-contained out\<Config>\redspace.ex
 rem Usage:
 rem   build.bat [Release|Debug] [build|rebuild|clean]
 rem Optional env vars:
-rem   MSBUILD   path to MSBuild.exe (auto-detected via vswhere if unset)
+rem   MSBUILD   path to MSBuild.exe (auto-detected via vswhere/PATH if unset)
 setlocal
 cd /d "%~dp0"
 
@@ -20,12 +20,20 @@ if /i "%CONFIG%"=="clean" (
   set "TARGET=Rebuild"
 )
 
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not defined MSBUILD if exist "%VSWHERE%" (
+  for /f "usebackq delims=" %%P in (`"%VSWHERE%" -sort -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find MSBuild\**\Bin\MSBuild.exe`) do (
+    if not defined MSBUILD set "MSBUILD=%%P"
+  )
+)
+if not defined MSBUILD if exist "%VSWHERE%" (
+  for /f "usebackq delims=" %%P in (`"%VSWHERE%" -sort -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe`) do (
+    if not defined MSBUILD set "MSBUILD=%%P"
+  )
+)
 if not defined MSBUILD (
-  set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-  if exist "%VSWHERE%" (
-    for /f "usebackq delims=" %%P in (`"%VSWHERE%" -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe`) do (
-      if not defined MSBUILD set "MSBUILD=%%P"
-    )
+  for /f "usebackq delims=" %%P in (`where msbuild.exe 2^>nul`) do (
+    if not defined MSBUILD set "MSBUILD=%%P"
   )
 )
 if not defined MSBUILD (
