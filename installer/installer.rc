@@ -4,8 +4,8 @@
 
 LANGUAGE 0x09, 0x01   /* LANG_ENGLISH, SUBLANG_ENGLISH_US = 1033 */
 
-IDI_APP_ICON     ICON   "byondred.ico"
-IDR_BYONDRED_DLL RCDATA "byondred.dll"
+IDI_APP_ICON     ICON   "redspace.ico"
+IDR_REDSPACE_DLL RCDATA "redspace.dll"
 
 1 VERSIONINFO
  FILEVERSION 1,0,1667,0
@@ -20,12 +20,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "ByondRedemption"
-            VALUE "FileDescription", "ByondRedemption installer and DreamSeeker patcher"
-            VALUE "InternalName", "byondred"
-            VALUE "LegalCopyright", "ByondRedemption (C) 2026"
-            VALUE "OriginalFilename", "byondred.exe"
-            VALUE "ProductName", "ByondRedemption"
+            VALUE "CompanyName", "Redspace"
+            VALUE "FileDescription", "Redspace installer and DreamSeeker patcher"
+            VALUE "InternalName", "redspace"
+            VALUE "LegalCopyright", "Redspace (C) 2026"
+            VALUE "OriginalFilename", "redspace.exe"
+            VALUE "ProductName", "Redspace"
             VALUE "ProductVersion", "1.0.1667"
         END
     END

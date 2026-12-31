@@ -43,7 +43,7 @@ void DrawSettingsWindow(bool* open) {
     ImGui::PopTextWrapPos();
 
     if (!g_config.path.empty()) {
-        if (ImGui::Button("Open byondred.ini")) OpenConfigFile();
+        if (ImGui::Button("Open redspace.ini")) OpenConfigFile();
         ImGui::SameLine();
         if (ImGui::Button("Open folder")) OpenConfigFolder();
         ImGui::SameLine();
@@ -112,7 +112,7 @@ void DrawMainMenu() {
 
     FlushDirtyHotkeys(g_config.path.c_str());
 
-    ImGui::Begin("ByondRedemption 1.0.1667", nullptr,
+    ImGui::Begin("Redspace 1.0.1667", nullptr,
                  ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoResize);
 
@@ -196,9 +196,9 @@ void DrawMainMenu() {
         ImGui::TextUnformatted("  Shift + Home: Hide/Show GUI\n");
         ImGui::TextUnformatted("  MMB: Select target mob for autoclicker/redirect, or reset target\n");
         ImGui::TextUnformatted("\n");
-        ImGui::TextUnformatted("Settings, hotkeys, and CID spoofer controls are saved automatically to byondred.ini "
-                               "(typically in Documents\\BYOND\\byondred.ini). Use Settings & Spoofer to edit your "
-                               "hash, toggle randomize-on-launch, adjust font scale, or open byondred.ini directly.\n");
+        ImGui::TextUnformatted("Settings, hotkeys, and CID spoofer controls are saved automatically to redspace.ini "
+                               "(typically in Documents\\BYOND\\redspace.ini). Use Settings & Spoofer to edit your "
+                               "hash, toggle randomize-on-launch, adjust font scale, or open redspace.ini directly.\n");
         ImGui::TextUnformatted("\n");
         ImGui::TextUnformatted("Safeguard (in Options) restricts the aimbot from targeting unclickable or "
                                "completely invisible mobs.");

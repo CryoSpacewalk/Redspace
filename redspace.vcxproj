@@ -15,7 +15,7 @@
     <VCProjectVersion>17.0</VCProjectVersion>
     <ProjectGuid>{7E6B1A2D-4C8F-4A9E-9B21-3D5C6E8F1A04}</ProjectGuid>
     <Keyword>Win32Proj</Keyword>
-    <RootNamespace>byondred</RootNamespace>
+    <RootNamespace>redspace</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
 
@@ -39,7 +39,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 
   <PropertyGroup>
-    <TargetName>byondred</TargetName>
+    <TargetName>redspace</TargetName>
     <OutDir>$(ProjectDir)out\$(Configuration)\</OutDir>
     <IntDir>$(ProjectDir)build\obj\$(Configuration)\</IntDir>
     <GenerateManifest>true</GenerateManifest>
@@ -168,7 +168,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ResourceCompile Include="src\byondred.rc" />
+    <ResourceCompile Include="src\redspace.rc" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

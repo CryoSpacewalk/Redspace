@@ -14,12 +14,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "ByondRedemption"
-            VALUE "FileDescription", "ByondRedemption client module"
-            VALUE "InternalName", "byondred"
-            VALUE "LegalCopyright", "ByondRedemption (C) 2026"
-            VALUE "OriginalFilename", "byondred.dll"
-            VALUE "ProductName", "ByondRedemption"
+            VALUE "CompanyName", "Redspace"
+            VALUE "FileDescription", "Redspace client module"
+            VALUE "InternalName", "redspace"
+            VALUE "LegalCopyright", "Redspace (C) 2026"
+            VALUE "OriginalFilename", "redspace.dll"
+            VALUE "ProductName", "Redspace"
             VALUE "ProductVersion", "1.0.1667"
         END
     END

@@ -8,7 +8,7 @@ struct Config {
     std::string                                  path;
     char                                         hashBuf[0x21] = "00000000000000000000000000000001";
     std::string                                  section = "settings";
-    std::string                                  fileName = "byondred.ini";
+    std::string                                  fileName = "redspace.ini";
     std::unordered_map<std::string, std::string> vals;
     std::unordered_map<std::string, std::string> defs;
 

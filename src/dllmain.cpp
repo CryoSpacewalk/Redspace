@@ -13,7 +13,7 @@
 #include "hooks/hooks.h"
 #include "ui/overlay.h"
 
-// Patched dreamseeker.exe imports byondred.dll!_ExportFunc@0 (32-bit stdcall name decoration).
+// Patched dreamseeker.exe imports redspace.dll!_ExportFunc@0 (32-bit stdcall name decoration).
 // Do not rename this export or change its calling convention/signature, or patched clients will fail to start.
 extern "C" __declspec(dllexport) void __stdcall ExportFunc() {}
 
@@ -33,7 +33,7 @@ DWORD WINAPI InitThread(LPVOID) {
 
     if (!ok) {
         Log("%s [error] Offsets invalid for build %d", build);
-        MessageBoxA(nullptr, "Offsets invalid for your build, use 1667 or newer", "byondred.dll", 0);
+        MessageBoxA(nullptr, "Offsets invalid for your build, use 1667 or newer", "redspace.dll", 0);
     }
     if (!g_uiAutoStart) {
         if (HANDLE th = CreateThread(nullptr, 0, UiThread, nullptr, 0, nullptr))

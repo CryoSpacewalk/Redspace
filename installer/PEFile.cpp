@@ -426,8 +426,28 @@ void PEFile::buildImportTable() {
 
     peHeaders.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress = sectionTable[index].VirtualAddress;
     peHeaders.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size = sectionTable[index].SizeOfRawData;
-    peHeaders.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].VirtualAddress = 0;
-    peHeaders.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].Size = 0;
+
+    // Preserve DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT] so the Windows loader unprotects the original
+    // read-only IAT in .rdata during snapping while keeping .text/.rdata non-writable.
+    // Only if a target PE has no IAT directory at all, ensure the original FirstThunk section(s) are writable.
+    if (peHeaders.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].VirtualAddress == 0 &&
+        oldImportDllsSize > 0 && oldImportTableOffset != 0) {
+        const auto* desc = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(peMemory + oldImportTableOffset);
+        const DWORD descCount = oldImportDllsSize / sizeof(IMAGE_IMPORT_DESCRIPTOR);
+        for (DWORD d = 0; d < descCount; ++d) {
+            const DWORD ft = desc[d].FirstThunk;
+            if (ft == 0) continue;
+            for (WORD s = 0; s < peHeaders.FileHeader.NumberOfSections; ++s) {
+                const DWORD vSize = sectionTable[s].Misc.VirtualSize != 0
+                                        ? sectionTable[s].Misc.VirtualSize
+                                        : sectionTable[s].SizeOfRawData;
+                if (ft >= sectionTable[s].VirtualAddress && ft < sectionTable[s].VirtualAddress + vSize) {
+                    sectionTable[s].Characteristics |= IMAGE_SCN_MEM_WRITE;
+                    break;
+                }
+            }
+        }
+    }
 }
 //==============================================================================
 char* PEFile::buildNewImports(DWORD baseRVA) {
@@ -682,7 +702,6 @@ void PEFile::fixHeaders() {
 void PEFile::fixSectionTable() {
     DWORD offset = peHeaders.OptionalHeader.SizeOfHeaders;
     for (WORD i = 0; i < peHeaders.FileHeader.NumberOfSections; ++i) {
-        sectionTable[i].Characteristics |= IMAGE_SCN_MEM_WRITE;
         offset = alignNumber(offset, peHeaders.OptionalHeader.FileAlignment);
         sectionTable[i].PointerToRawData = offset;
         offset += sectionTable[i].SizeOfRawData;

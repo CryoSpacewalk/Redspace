@@ -1,24 +1,24 @@
-# ByondRedemption (`byondred`)
+# Redspace
 
-C++ source of **ByondRedemption** (`byondred.dll`, version **1.0.1667**, 32-bit x86) and its self-contained
-installer/patcher (`byondred.exe`, embedding `byondred.dll`), evolved from the clean-room `openhourai` reconstruction
+C++ source of **Redspace** (`redspace.dll`, version **1.0.1667**, 32-bit x86) and its self-contained
+installer/patcher (`redspace.exe`, embedding `redspace.dll`), evolved from the clean-room `openhourai` reconstruction
 of `hourai.dll` with **zero copied bytes** from the original binary and **zero code-generation scripts**.
 
 ## Branches
 
 | Branch | Purpose | Output |
 | --- | --- | --- |
-| **`master`** (this branch) | Ongoing ByondRedemption development: installer integration, config/UI overhaul, bug fixes, dependency upgrades. | `byondred.dll` + self-contained `byondred.exe`. **Not** byte-identical to original `hourai.dll`. |
+| **`master`** (this branch) | Ongoing Redspace development: installer integration, config/UI overhaul, bug fixes, dependency upgrades. | `redspace.dll` + self-contained `redspace.exe`. **Not** byte-identical to original `hourai.dll`. |
 | **[`bitperfect`](https://github.com/CryoSpacewalk/openhourai/tree/bitperfect)** | Preserved reference snapshot of the original `hourai.dll`. | Bit-identical to original `hourai.dll` (SHA256 `5D86590766FAAEBAA0EF472C43887E4D6092D235D55E323DD54E293AFC911ED6`, 386,560 bytes) when built with its pinned toolchain. |
 
 ### How `master` differs from `bitperfect`
 
-| | `bitperfect` (`hourai.dll`) | `master` (`byondred.sln`) |
+| | `bitperfect` (`hourai.dll`) | `master` (`redspace.sln`) |
 | --- | --- | --- |
 | Source layout | One unity translation unit (`hourai.cpp` + `src/*.inl`) | Separate translation units under `src/<module>/` + `installer/` |
 | Dear ImGui | `1.84 WIP` (`f99fe72c4`) with an 8-line edit | `v1.93.1`, unmodified (`imgui_demo.cpp` not vendored) |
 | Toolchain | Pinned: MSVC `14.39`, Windows SDK `10.0.22621.0` | Whatever VS 2022 `v143` toolset and Windows 10 SDK are installed |
-| Build driver | Hand-written `cl`/`link` calls in `build.bat` | MSBuild (`build.bat` → `byondred.sln`) |
+| Build driver | Hand-written `cl`/`link` calls in `build.bat` | MSBuild (`build.bat` → `redspace.sln`) |
 | Buffer security checks | Off (`/GS-`) | On (`/GS`, plus `/sdl`) |
 | RTTI | Off (`/GR-`) | On (compiler default) |
 | Image base | Fixed (`/BASE:0x10000000`) | Linker default (ASLR, `/DYNAMICBASE`) |
@@ -30,6 +30,7 @@ of `hourai.dll` with **zero copied bytes** from the original binary and **zero c
 ## Supported BYOND Version
 
 - **BYOND 516.1667 or newer**: 32-bit x86 `dreamseeker.exe` + `byondcore.dll`, Direct3D 9 renderer.
+- `redspace.exe` checks `dreamseeker.exe`'s version resource before patching and warns if the build is below `516.1667`.
 - On injection, `InitThread` (`src/dllmain.cpp`) requires both that `FindOffsets()` succeeds and that
   `ByondLib::GetByondBuild()` returns **`>= 1667`** (`0x683`). Otherwise it logs the build and shows
   `"Offsets invalid for your build, use 1667 or newer"`.
@@ -55,50 +56,52 @@ The target is 32-bit only (`Win32`).
 ### MSBuild via `build.bat`
 
 ```bat
-build.bat                  rem incremental Release|Win32 build -> out\Release\byondred.dll + byondred.exe
-build.bat Debug            rem incremental Debug|Win32 build   -> out\Debug\byondred.dll + byondred.exe
+build.bat                  rem incremental Release|Win32 build -> out\Release\redspace.dll + redspace.exe
+build.bat Debug            rem incremental Debug|Win32 build   -> out\Debug\redspace.dll + redspace.exe
 build.bat Release rebuild  rem full rebuild
 build.bat Debug clean      rem remove intermediates and output for that configuration
 build.bat clean            rem same as "Release clean"
 ```
 
 `build.bat` finds `MSBuild.exe` through `vswhere.exe`, then falls back to the standard VS 2022 install folders. If
-neither works, set `MSBUILD` to the full path of `MSBuild.exe`. It builds `byondred.sln` (`byondred.dll` first, then
-`byondred.exe` with `byondred.dll` embedded as an `RCDATA` resource) with parallel compilation (`/m`). You can also open
-`byondred.sln` in Visual Studio 2022.
+neither works, set `MSBUILD` to the full path of `MSBuild.exe`. It builds `redspace.sln` (`redspace.dll` first, then
+`redspace.exe` with `redspace.dll` embedded as an `RCDATA` resource) with parallel compilation (`/m`). You can also open
+`redspace.sln` in Visual Studio 2022.
 
 | Path | Contents |
 | --- | --- |
-| `out\<Config>\` | `byondred.exe` (self-contained installer/patcher), `byondred.dll`, PDBs, import library |
-| `build\obj\<Config>\` | `byondred.dll` MSBuild intermediates |
-| `build\obj\installer\<Config>\` | `byondred.exe` MSBuild intermediates |
+| `out\<Config>\` | `redspace.exe` (self-contained installer/patcher), `redspace.dll`, PDBs, import library |
+| `build\obj\<Config>\` | `redspace.dll` MSBuild intermediates |
+| `build\obj\installer\<Config>\` | `redspace.exe` MSBuild intermediates |
 
-### Using `byondred.exe`
+### Using `redspace.exe`
 
-- **Double-click `byondred.exe`** (requests Administrator elevation via UAC): auto-detects BYOND's `dreamseeker.exe`
-  from the registry or `Program Files (x86)\BYOND\bin\`, verifies `dreamseeker.exe` is not running, saves a
-  `dreamseeker.exe.bak` backup, extracts `byondred.dll` next to `dreamseeker.exe`, and patches its PE import table to
-  load `byondred.dll!_ExportFunc@0`.
-- **Re-running `byondred.exe`** detects if `dreamseeker.exe` is already patched and prompts to either **update
-  `byondred.dll`** in place (without adding duplicate imports/sections) or **uninstall** (restore `dreamseeker.exe.bak`
-  and delete `byondred.dll`). If BYOND updated and replaced `dreamseeker.exe`, it refreshes the backup and re-patches.
-- **Upgrading from `hourai.dll`:** if `dreamseeker.exe` was previously patched for `hourai.dll` and a clean
-  `dreamseeker.exe.bak` is present, `byondred.exe` automatically restores the backup, removes legacy `hourai.dll`, and
-  installs `byondred.dll`.
-- **Custom path / CLI:** drag `dreamseeker.exe` onto `byondred.exe`, or run:
+- **Double-click `redspace.exe`** (requests Administrator elevation via UAC): auto-detects BYOND's `dreamseeker.exe`
+  from the registry or `Program Files (x86)\BYOND\bin\`, checks the BYOND build (`>= 516.1667`), verifies
+  `dreamseeker.exe` is not running, saves a `dreamseeker.exe.bak` backup, extracts `redspace.dll` next to
+  `dreamseeker.exe`, and patches its PE import table to load `redspace.dll!_ExportFunc@0` (preserving `.text` `[XR]`
+  and `.rdata` `[R]` permissions).
+- **Re-running `redspace.exe`** detects if `dreamseeker.exe` is already patched and prompts to either **update
+  `redspace.dll`** in place (without adding duplicate imports/sections) or **uninstall** (restore `dreamseeker.exe.bak`
+  and delete `redspace.dll`). If BYOND updated and replaced `dreamseeker.exe`, it refreshes the backup and re-patches.
+- **Upgrading from `hourai.dll` / `byondred.dll`:** if `dreamseeker.exe` was previously patched for a legacy DLL and a
+  clean `dreamseeker.exe.bak` is present, `redspace.exe` automatically restores the backup, removes the legacy DLL, and
+  installs `redspace.dll`.
+- **Custom path / CLI:** drag `dreamseeker.exe` onto `redspace.exe`, or run:
   ```bat
-  byondred.exe --install [path\to\dreamseeker.exe]
-  byondred.exe --uninstall [path\to\dreamseeker.exe]
+  redspace.exe --install [path\to\dreamseeker.exe]
+  redspace.exe --uninstall [path\to\dreamseeker.exe]
+  redspace.exe --install --force [path\to\dreamseeker.exe]
   ```
 
-### Configuration (`byondred.ini`)
+### Configuration (`redspace.ini`)
 
-- Settings, hotkeys, and CID spoofer options are saved automatically to `Documents\BYOND\byondred.ini` (respecting
-  BYOND's `userpath` if configured, without writing to the registry), with `%APPDATA%\ByondRedemption\byondred.ini` as a
+- Settings, hotkeys, and CID spoofer options are saved automatically to `Documents\BYOND\redspace.ini` (respecting
+  BYOND's `userpath` if configured, without writing to the registry), with `%APPDATA%\Redspace\redspace.ini` as a
   fallback.
-- Existing `hourai.ini` files (including read-only ones under `Program Files`) are migrated automatically to
-  `byondred.ini` on first run.
-- For portable BYOND installs outside `Program Files`, if `<dreamseeker dir>\byondred.ini` already exists and is
+- Existing `byondred.ini` or `hourai.ini` files (including read-only ones under `Program Files`) are migrated
+  automatically to `redspace.ini` on first run.
+- For portable BYOND installs outside `Program Files`, if `<dreamseeker dir>\redspace.ini` already exists and is
   writable, it is used in place.
 - All preferences, hotkeys, and spoofer settings can be edited in-game via **Settings & Spoofer** and **Edit hotkeys**.
 
@@ -118,19 +121,20 @@ headers instead.
 ## Project Layout
 
 ```text
-byondred.sln, byondred.vcxproj(.filters)  MSBuild solution and DLL project (Debug/Release, Win32, C++20)
+redspace.sln, redspace.vcxproj(.filters)  MSBuild solution and DLL project (Debug/Release, Win32, C++20)
 build.bat, build_detours.bat              Command-line build scripts
-installer/         Self-contained installer & DreamSeeker PE patcher (builds out\<Config>\byondred.exe)
-  byondred_installer.vcxproj(.filters)    MSBuild project (depends on byondred.vcxproj, embeds byondred.dll)
-  main.cpp         BYOND auto-detection, process check, DLL extraction, install/update/uninstall/upgrade CLI
+.github/workflows/build.yml               GitHub Actions CI & tagged Release builds
+installer/         Self-contained installer & DreamSeeker PE patcher (builds out\<Config>\redspace.exe)
+  redspace_installer.vcxproj(.filters)    MSBuild project (depends on redspace.vcxproj, embeds redspace.dll)
+  main.cpp         BYOND auto-detection, version/process checks, DLL extraction, install/update/uninstall/upgrade CLI
   PEFile.{h,cpp}   PE32 import/section editor (Team AT4RE)
-  installer.rc     Version info, application icon, and embedded RCDATA resource for byondred.dll
-  byondred.ico     Red-recolored BYOND atom icon (48x48, 32x32, 16x16 RGBA)
+  installer.rc     Version info, application icon, and embedded RCDATA resource for redspace.dll
+  redspace.ico     Red-recolored BYOND atom icon (48x48, 32x32, 16x16 RGBA)
   resource.h       Resource ID definitions
   LICENSE.txt      DSPatcher MIT licence (Lyut)
 src/
   dllmain.cpp      DLL entry point, InitThread (offset/build check) and UiThread bootstrap
-  byondred.rc      Version resource
+  redspace.rc      Version resource
   byond/           BYOND / DreamSeeker interop
     byond_types.h    Runtime structs, layout checked with static_assert
     offsets.{h,cpp}  Module handles, signature scans, exports, object/type lookup

@@ -63,7 +63,7 @@ bool CanWriteInDirectory(const fs::path& dir) {
     fs::create_directories(dir, ec);
     if (ec) return false;
 
-    const fs::path probe = dir / L".byondred_write_probe";
+    const fs::path probe = dir / L".redspace_write_probe";
     HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr,
                            CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
@@ -112,7 +112,7 @@ std::string ByondDocumentsDir() {
 
 std::string AppDataConfigDir() {
     const std::string appData = KnownFolderPath(FOLDERID_RoamingAppData);
-    return appData.empty() ? std::string{} : (appData + "\\ByondRedemption");
+    return appData.empty() ? std::string{} : (appData + "\\Redspace");
 }
 
 std::string ReadIniString(const std::string& sec, const std::string& key, const std::string& dflt,
@@ -258,13 +258,12 @@ void Config::Load() {
     InitDefaults();
     path.clear();
 
-    constexpr const char* kLegacyFileName = "hourai.ini";
+    constexpr const char* kLegacyFileNames[] = { "byondred.ini", "hourai.ini" };
     const fs::path exeDir(ExeDir());
     const fs::path exeIni = exeDir / fileName;
-    const fs::path exeLegacyIni = exeDir / kLegacyFileName;
     fs::path legacyReadOnlyIni;
 
-    // 1. Portable BYOND override: use <dreamseeker dir>\byondred.ini only if it already exists AND is writable.
+    // 1. Portable BYOND override: use <dreamseeker dir>\redspace.ini only if it already exists AND is writable.
     if (FileExists(exeIni)) {
         if (CanWriteExistingFile(exeIni)) {
             path = exeIni.string();
@@ -273,18 +272,23 @@ void Config::Load() {
             legacyReadOnlyIni = exeIni;
             Log("%s [Config] %s is read-only; will use user config directory", exeIni.string().c_str());
         }
-    } else if (FileExists(exeLegacyIni)) {
-        if (CanWriteInDirectory(exeDir)) {
-            path = exeIni.string();
-            legacyReadOnlyIni = exeLegacyIni;
-            Log("%s [Config] Migrating portable %s to %s", exeLegacyIni.string().c_str(), path.c_str());
-        } else {
-            legacyReadOnlyIni = exeLegacyIni;
-            Log("%s [Config] %s is read-only; will migrate to user config directory", exeLegacyIni.string().c_str());
+    } else {
+        for (const char* legacyName : kLegacyFileNames) {
+            const fs::path exeLegacy = exeDir / legacyName;
+            if (!FileExists(exeLegacy)) continue;
+            if (CanWriteInDirectory(exeDir)) {
+                path = exeIni.string();
+                legacyReadOnlyIni = exeLegacy;
+                Log("%s [Config] Migrating portable %s to %s", exeLegacy.string().c_str(), path.c_str());
+            } else {
+                legacyReadOnlyIni = exeLegacy;
+                Log("%s [Config] %s is read-only; will migrate to user config directory", exeLegacy.string().c_str());
+            }
+            break;
         }
     }
 
-    // 2. Primary user location: Documents\BYOND\byondred.ini (no registry writes).
+    // 2. Primary user location: Documents\BYOND\redspace.ini (no registry writes).
     if (path.empty()) {
         if (const std::string byondDir = ByondDocumentsDir(); !byondDir.empty()) {
             const fs::path candidate = fs::path(byondDir) / fileName;
@@ -295,7 +299,7 @@ void Config::Load() {
         }
     }
 
-    // 3. Final fallback: %APPDATA%\ByondRedemption\byondred.ini.
+    // 3. Final fallback: %APPDATA%\Redspace\redspace.ini.
     if (path.empty()) {
         if (const std::string appDir = AppDataConfigDir(); !appDir.empty()) {
             const fs::path candidate = fs::path(appDir) / fileName;
@@ -312,13 +316,17 @@ void Config::Load() {
         return;
     }
 
-    // Auto-migrate an existing legacy hourai.ini (or read-only BYOND\bin config) on first run.
+    // Auto-migrate an existing legacy byondred.ini / hourai.ini (or read-only BYOND\bin config) on first run.
     if (!FileExists(path)) {
-        const fs::path sameDirLegacy = fs::path(path).parent_path() / kLegacyFileName;
         fs::path migrationSrc;
-        if (FileExists(sameDirLegacy)) {
-            migrationSrc = sameDirLegacy;
-        } else if (!legacyReadOnlyIni.empty() && FileExists(legacyReadOnlyIni)) {
+        for (const char* legacyName : kLegacyFileNames) {
+            const fs::path sameDirLegacy = fs::path(path).parent_path() / legacyName;
+            if (FileExists(sameDirLegacy)) {
+                migrationSrc = sameDirLegacy;
+                break;
+            }
+        }
+        if (migrationSrc.empty() && !legacyReadOnlyIni.empty() && FileExists(legacyReadOnlyIni)) {
             migrationSrc = legacyReadOnlyIni;
         }
         if (!migrationSrc.empty()) {
