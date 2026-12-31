@@ -14,6 +14,7 @@
 
 extern bool          g_cheatEnabled;
 extern bool          g_enableSpoof;
+extern bool          g_randomizeHashEachLaunch;
 extern bool          g_uiAutoStart;
 extern bool          g_didRedirect;
 extern bool          g_haveCursor;
@@ -48,6 +49,7 @@ extern BYTE  g_storedLightByte;
 extern bool  g_disableCloak;
 extern bool  g_showMobListPanel;
 extern bool  g_showHelpOpen;
+extern bool  g_showSettingsPanel;
 extern bool  g_hotkeyEditorUi;
 extern bool  g_hlFriends;
 extern float g_fontScale;

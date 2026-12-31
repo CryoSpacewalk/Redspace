@@ -8,6 +8,7 @@ build/
 *.ilk
 *.exp
 *.dll
+*.exe
 .vs/
 *.user
 __pycache__/

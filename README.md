@@ -1,35 +1,31 @@
-# openhourai
+# ByondRedemption (`byondred`)
 
-C++ source of `hourai.dll` (**Hourai ver. 4.15.1667**, 32-bit x86), reconstructed from the original release as clean native C++ with **zero copied bytes** from the original binary and **zero code-generation scripts**.
+C++ source of **ByondRedemption** (`byondred.dll`, version **1.0.1667**, 32-bit x86) and its self-contained
+installer/patcher (`byondred.exe`, embedding `byondred.dll`), evolved from the clean-room `openhourai` reconstruction
+of `hourai.dll` with **zero copied bytes** from the original binary and **zero code-generation scripts**.
 
 ## Branches
 
 | Branch | Purpose | Output |
 | --- | --- | --- |
-| **`master`** (this branch) | Ongoing development: bug fixes, new features, dependency upgrades, restructuring. | **Not** byte-identical to the original, and will keep diverging. |
-| **[`bitperfect`](https://github.com/CryoSpacewalk/openhourai/tree/bitperfect)** | Preserved reference snapshot. Use it whenever you need to know exactly what the original did. | Bit-identical to the original `hourai.dll` (SHA256 `5D86590766FAAEBAA0EF472C43887E4D6092D235D55E323DD54E293AFC911ED6`, 386,560 bytes) when built with its pinned toolchain. |
+| **`master`** (this branch) | Ongoing ByondRedemption development: installer integration, config/UI overhaul, bug fixes, dependency upgrades. | `byondred.dll` + self-contained `byondred.exe`. **Not** byte-identical to original `hourai.dll`. |
+| **[`bitperfect`](https://github.com/CryoSpacewalk/openhourai/tree/bitperfect)** | Preserved reference snapshot of the original `hourai.dll`. | Bit-identical to original `hourai.dll` (SHA256 `5D86590766FAAEBAA0EF472C43887E4D6092D235D55E323DD54E293AFC911ED6`, 386,560 bytes) when built with its pinned toolchain. |
 
 ### How `master` differs from `bitperfect`
 
-Besides source changes, `master` no longer builds the way `bitperfect` does, so its binaries can't be compared
-section-by-section with the original:
-
-| | `bitperfect` | `master` (`hourai.vcxproj` / `CMakeLists.txt`) |
+| | `bitperfect` (`hourai.dll`) | `master` (`byondred.sln`) |
 | --- | --- | --- |
-| Source layout | One unity translation unit (`hourai.cpp` + `src/*.inl`) | Separate translation units under `src/<module>/` |
+| Source layout | One unity translation unit (`hourai.cpp` + `src/*.inl`) | Separate translation units under `src/<module>/` + `installer/` |
 | Dear ImGui | `1.84 WIP` (`f99fe72c4`) with an 8-line edit | `v1.93.1`, unmodified (`imgui_demo.cpp` not vendored) |
 | Toolchain | Pinned: MSVC `14.39`, Windows SDK `10.0.22621.0` | Whatever VS 2022 `v143` toolset and Windows 10 SDK are installed |
-| Build driver | Hand-written `cl`/`link` calls in `build.bat` | MSBuild (`build.bat` → `hourai.vcxproj`) or CMake |
+| Build driver | Hand-written `cl`/`link` calls in `build.bat` | MSBuild (`build.bat` → `byondred.sln`) |
 | Buffer security checks | Off (`/GS-`) | On (`/GS`, plus `/sdl`) |
 | RTTI | Off (`/GR-`) | On (compiler default) |
 | Image base | Fixed (`/BASE:0x10000000`) | Linker default (ASLR, `/DYNAMICBASE`) |
 | Linker map | `out\h.map` | Not generated |
-| Debug info | None | Embedded `/Z7` objects and a `.pdb` (`/DEBUG`) |
+| Debug info | None | Embedded `/Z7` objects and `.pdb` (`/DEBUG`) |
 | PE timestamp | Pinned to the original's value | Real link time |
 | Shared | `/O2 /Oy- /MD /GL /LTCG /EHsc`, C++20, Unicode | Same in Release, plus `/OPT:REF /OPT:ICF /Gy /Oi` |
-
-> **Note:** If you are tracing a behavioural difference back to the original, first rule out these settings (most often
-> `/GS`, `/sdl` and RTTI) before suspecting the source.
 
 ## Supported BYOND Version
 
@@ -46,7 +42,6 @@ section-by-section with the original:
   3. These mangled C++ exports of `byondcore.dll` staying unchanged: `ByondLib::GetByondVersion`/`GetByondBuild`,
      `DungClient::IsByondMember`, `DungClient::GetCidName`, `DungClient::GenMouse{Move,Over,Down,Up}Command`,
      `DungClient::GenClickCommand`, `DSStat::GetDefaultStatCid` and `md5`.
-- The in-menu Help text lists the SS13 codebases the original author tested: Colonial Marines, Monkeystation and Aurora.
 
 ## Building
 
@@ -54,41 +49,58 @@ section-by-section with the original:
 
 - Visual Studio 2022 or its Build Tools, with the **x86 C++ toolset (`v143`)**, MSBuild and a Windows 10/11 SDK.
   Any recent version works.
-- Optional: CMake 3.20+ (for `CMakeLists.txt` / `CMakePresets.json`).
 
-The target is 32-bit only. Both build definitions refuse or ignore x64.
+The target is 32-bit only (`Win32`).
 
-### MSBuild via `build.bat` (recommended)
+### MSBuild via `build.bat`
 
 ```bat
-build.bat                  rem incremental Release|Win32 build -> out\Release\hourai.dll
-build.bat Debug            rem incremental Debug|Win32 build   -> out\Debug\hourai.dll
+build.bat                  rem incremental Release|Win32 build -> out\Release\byondred.dll + byondred.exe
+build.bat Debug            rem incremental Debug|Win32 build   -> out\Debug\byondred.dll + byondred.exe
 build.bat Release rebuild  rem full rebuild
 build.bat Debug clean      rem remove intermediates and output for that configuration
 build.bat clean            rem same as "Release clean"
 ```
 
 `build.bat` finds `MSBuild.exe` through `vswhere.exe`, then falls back to the standard VS 2022 install folders. If
-neither works, set `MSBUILD` to the full path of `MSBuild.exe`. It builds `hourai.vcxproj` with parallel compilation
-(`/m`). You can also open `hourai.sln` in Visual Studio 2022.
+neither works, set `MSBUILD` to the full path of `MSBuild.exe`. It builds `byondred.sln` (`byondred.dll` first, then
+`byondred.exe` with `byondred.dll` embedded as an `RCDATA` resource) with parallel compilation (`/m`). You can also open
+`byondred.sln` in Visual Studio 2022.
 
 | Path | Contents |
 | --- | --- |
-| `out\<Config>\` | `hourai.dll`, `hourai.pdb`, import library |
-| `build\obj\<Config>\` | MSBuild intermediates |
+| `out\<Config>\` | `byondred.exe` (self-contained installer/patcher), `byondred.dll`, PDBs, import library |
+| `build\obj\<Config>\` | `byondred.dll` MSBuild intermediates |
+| `build\obj\installer\<Config>\` | `byondred.exe` MSBuild intermediates |
 
-### CMake (optional)
+### Using `byondred.exe`
 
-```bat
-cmake --preset vs2022-x86
-cmake --build --preset release
-cmake --build --preset debug
-```
+- **Double-click `byondred.exe`** (requests Administrator elevation via UAC): auto-detects BYOND's `dreamseeker.exe`
+  from the registry or `Program Files (x86)\BYOND\bin\`, verifies `dreamseeker.exe` is not running, saves a
+  `dreamseeker.exe.bak` backup, extracts `byondred.dll` next to `dreamseeker.exe`, and patches its PE import table to
+  load `byondred.dll!_ExportFunc@0`.
+- **Re-running `byondred.exe`** detects if `dreamseeker.exe` is already patched and prompts to either **update
+  `byondred.dll`** in place (without adding duplicate imports/sections) or **uninstall** (restore `dreamseeker.exe.bak`
+  and delete `byondred.dll`). If BYOND updated and replaced `dreamseeker.exe`, it refreshes the backup and re-patches.
+- **Upgrading from `hourai.dll`:** if `dreamseeker.exe` was previously patched for `hourai.dll` and a clean
+  `dreamseeker.exe.bak` is present, `byondred.exe` automatically restores the backup, removes legacy `hourai.dll`, and
+  installs `byondred.dll`.
+- **Custom path / CLI:** drag `dreamseeker.exe` onto `byondred.exe`, or run:
+  ```bat
+  byondred.exe --install [path\to\dreamseeker.exe]
+  byondred.exe --uninstall [path\to\dreamseeker.exe]
+  ```
 
-CMake generates into `build\cmake\` and writes the DLL to the same `out\<Config>\` folders.
+### Configuration (`byondred.ini`)
 
-> **Warning:** `hourai.vcxproj` (with `hourai.vcxproj.filters`) and `CMakeLists.txt` each list the source files and
-> compiler flags separately. When you add, remove or rename a file or change a flag, update both.
+- Settings, hotkeys, and CID spoofer options are saved automatically to `Documents\BYOND\byondred.ini` (respecting
+  BYOND's `userpath` if configured, without writing to the registry), with `%APPDATA%\ByondRedemption\byondred.ini` as a
+  fallback.
+- Existing `hourai.ini` files (including read-only ones under `Program Files`) are migrated automatically to
+  `byondred.ini` on first run.
+- For portable BYOND installs outside `Program Files`, if `<dreamseeker dir>\byondred.ini` already exists and is
+  writable, it is used in place.
+- All preferences, hotkeys, and spoofer settings can be edited in-game via **Settings & Spoofer** and **Edit hotkeys**.
 
 ### Rebuilding `detours.lib` (optional)
 
@@ -106,21 +118,28 @@ headers instead.
 ## Project Layout
 
 ```text
-hourai.sln, hourai.vcxproj(.filters)   MSBuild project (Debug/Release, Win32, C++20)
-CMakeLists.txt, CMakePresets.json      Equivalent CMake build
-build.bat, build_detours.bat           Command-line build scripts
+byondred.sln, byondred.vcxproj(.filters)  MSBuild solution and DLL project (Debug/Release, Win32, C++20)
+build.bat, build_detours.bat              Command-line build scripts
+installer/         Self-contained installer & DreamSeeker PE patcher (builds out\<Config>\byondred.exe)
+  byondred_installer.vcxproj(.filters)    MSBuild project (depends on byondred.vcxproj, embeds byondred.dll)
+  main.cpp         BYOND auto-detection, process check, DLL extraction, install/update/uninstall/upgrade CLI
+  PEFile.{h,cpp}   PE32 import/section editor (Team AT4RE)
+  installer.rc     Version info, application icon, and embedded RCDATA resource for byondred.dll
+  byondred.ico     Red-recolored BYOND atom icon (48x48, 32x32, 16x16 RGBA)
+  resource.h       Resource ID definitions
+  LICENSE.txt      DSPatcher MIT licence (Lyut)
 src/
   dllmain.cpp      DLL entry point, InitThread (offset/build check) and UiThread bootstrap
-  hourai.rc        Version resource
+  byondred.rc      Version resource
   byond/           BYOND / DreamSeeker interop
     byond_types.h    Runtime structs, layout checked with static_assert
     offsets.{h,cpp}  Module handles, signature scans, exports, object/type lookup
     wrapper.{h,cpp}  Wrapper object model over BYOND records
   core/            Infrastructure
     scan.{h,cpp}     Byte-pattern scanner (PatternScan)
-    config.{h,cpp}   INI config load/save and migration
+    config.{h,cpp}   INI config load/save, legacy migration, and CID helpers
     console.{h,cpp}  ImGui log console
-    hotkeys.{h,cpp}  Hotkey persistence, editor and dispatch
+    hotkeys.{h,cpp}  Hotkey persistence, table editor, reset, and dispatch
     timers.{h,cpp}   Rolling-average timers for the menu's debug readout
   features/
     state.{h,cpp}    Shared toggles, world caches, fullbright/sight helpers, CID tables
@@ -129,7 +148,7 @@ src/
     hooks.{h,cpp}    Detours hooks on BYOND / DreamSeeker functions
   ui/
     overlay.{h,cpp}  Kiero D3D9 Present/Reset hooks, Win32 input, ImGui lifecycle and theme
-    menu.{h,cpp}     Main menu, mobs/friends panel, help dialog
+    menu.{h,cpp}     Main menu, Settings & Spoofer panel, mobs/friends panel, help dialog
     cozette_font.inc Embedded UI font (see below)
 third_party/       Vendored dependencies, each with its upstream licence
 ```
@@ -143,6 +162,7 @@ third_party/       Vendored dependencies, each with its upstream licence
 | [MinHook](https://github.com/TsudaKageyu/minhook) | `1.3.3` | BSD-2-Clause | |
 | [Microsoft Detours](https://github.com/microsoft/Detours) | `24357c6` | MIT | Prebuilt `lib.X86\detours.lib` plus source |
 | [Cozette](https://github.com/slavfox/Cozette) | `v.1.29.0` | MIT | Only the licence is stored in `third_party/cozette/`. The font is embedded in `src/ui/cozette_font.inc`. |
+| [DSPatcher](https://github.com/Lyut/BYONDHook) | `1ee3c73` | MIT | Base for `installer/` (`installer/LICENSE.txt`). Includes `PEFile` by MohammadHi (Team AT4RE, 2008). |
 
 `cozette_font.inc` is generated from the upstream CozetteVector release: `pyftsubset` to Dear ImGui's Cyrillic glyph
 ranges, then ImGui's `binary_to_compressed_c -base85`. The file header records the exact commands and the upstream

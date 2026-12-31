@@ -30,15 +30,41 @@ int ParseIntOrDefault(const char* s, int dflt) {
     }
 }
 
+bool IsModifierVk(DWORD vk) {
+    switch (vk) {
+    case VK_SHIFT:
+    case VK_LSHIFT:
+    case VK_RSHIFT:
+    case VK_CONTROL:
+    case VK_LCONTROL:
+    case VK_RCONTROL:
+    case VK_MENU:
+    case VK_LMENU:
+    case VK_RMENU:
+    case VK_LWIN:
+    case VK_RWIN:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void ReindexHotkeyLocked(Hotkey* h) {
+    if (const auto it = g_hotkeyLookup.find(h->key); it != g_hotkeyLookup.end() && it->second == h)
+        g_hotkeyLookup.erase(it);
+    h->key = MakeKeyString(h->vk_code, h->shift, h->ctrl, h->alt);
+    g_hotkeyLookup[h->key] = h;
+}
+
 } // namespace
 
 void Hotkey::Save(const char* iniPath) const {
     if (!iniPath || !iniPath[0]) return;
     WritePrivateProfileStringA(section.c_str(), "vk_code", std::to_string(vk_code).c_str(), iniPath);
-    WritePrivateProfileStringA(section.c_str(), "block_input", std::to_string(block_input).c_str(), iniPath);
-    WritePrivateProfileStringA(section.c_str(), "shift", std::to_string(shift).c_str(), iniPath);
-    WritePrivateProfileStringA(section.c_str(), "ctrl", std::to_string(ctrl).c_str(), iniPath);
-    WritePrivateProfileStringA(section.c_str(), "alt", std::to_string(alt).c_str(), iniPath);
+    WritePrivateProfileStringA(section.c_str(), "block_input", std::to_string(block_input ? 1 : 0).c_str(), iniPath);
+    WritePrivateProfileStringA(section.c_str(), "shift", std::to_string(shift ? 1 : 0).c_str(), iniPath);
+    WritePrivateProfileStringA(section.c_str(), "ctrl", std::to_string(ctrl ? 1 : 0).c_str(), iniPath);
+    WritePrivateProfileStringA(section.c_str(), "alt", std::to_string(alt ? 1 : 0).c_str(), iniPath);
 }
 
 void Hotkey::Load(const char* ini) {
@@ -72,6 +98,7 @@ void Hotkey::Load(const char* ini) {
     std::lock_guard<std::mutex> lock(g_hotkeyMutex);
     key = MakeKeyString(vk_code, shift, ctrl, alt);
     g_hotkeyLookup[key] = this;
+    dirty = false;
 }
 
 const char* KeyName(UINT vk) {
@@ -154,78 +181,149 @@ const char* KeyName(UINT vk) {
     return buf;
 }
 
-void Hotkey::DrawEditor(const char* ini) {
-    int curVk = 0;
-    bool curShift = false;
-    bool curCtrl = false;
-    bool curAlt = false;
-    std::string curKey;
-    bool recordingThis = false;
-    {
-        std::lock_guard<std::mutex> lock(g_hotkeyMutex);
-        curVk = vk_code;
-        curShift = shift;
-        curCtrl = ctrl;
-        curAlt = alt;
-        curKey = key;
-        recordingThis = g_recordingKey && (g_captureKeyName == key);
-    }
-
-    bool startRecording = false;
-    if (ImGui::TreeNode(section.c_str())) {
-        const std::string label =
-            recordingThis
-                ? "Press a key..."
-                : (std::string(KeyName(static_cast<UINT>(curVk))) + "##" + curKey);
-        if (ImGui::Button(label.c_str()))
-            startRecording = true;
-        ImGui::SameLine();
-        ImGui::Checkbox((std::string("Shift##") + curKey).c_str(), &curShift);
-        ImGui::SameLine();
-        ImGui::Checkbox((std::string("Ctrl##") + curKey).c_str(), &curCtrl);
-        ImGui::SameLine();
-        ImGui::Checkbox((std::string("Alt##") + curKey).c_str(), &curAlt);
-        ImGui::TreePop();
-    }
-
-    bool shouldSave = false;
-    Hotkey snapshot;
-    {
-        std::lock_guard<std::mutex> lock(g_hotkeyMutex);
-        if (startRecording) {
-            g_recordingKey = true;
-            g_captureKeyName = key;
-        }
-        shift = curShift;
-        ctrl = curCtrl;
-        alt = curAlt;
-        const std::string nk = MakeKeyString(vk_code, shift, ctrl, alt);
-        if (!g_recordingKey && nk != key) {
-            if (const auto it = g_hotkeyLookup.find(key); it != g_hotkeyLookup.end() && it->second == this)
-                g_hotkeyLookup.erase(it);
-            g_hotkeyLookup[nk] = this;
-            key = nk;
-            snapshot = *this;
-            shouldSave = true;
-        }
-    }
-    if (shouldSave)
-        snapshot.Save(ini);
-}
-
 void CreateDefaultHotkeys(const char* iniPath) {
     const Hotkey defaults[] = {
-        Hotkey("fullbright",  VK_INSERT, true, false),
-        Hotkey("sight",       VK_PAUSE,  true, false),
-        Hotkey("autoclicker", VK_SCROLL, true, false),
-        Hotkey("showui",      VK_HOME,   true, true),
-        Hotkey("aimbot",      VK_HOME,   true, false),
+        Hotkey("fullbright",  "Fullbright",    VK_INSERT, true, false),
+        Hotkey("sight",       "Toggle Vision", VK_PAUSE,  true, false),
+        Hotkey("autoclicker", "Autoclicker",   VK_SCROLL, true, false),
+        Hotkey("showui",      "Show/Hide UI",  VK_HOME,   true, true),
+        Hotkey("aimbot",      "Aimbot",        VK_HOME,   true, false),
     };
     for (const Hotkey& h : defaults) {
         auto ptr = std::make_unique<Hotkey>(h);
         ptr->Load(iniPath);
         g_allHotkeys.push_back(std::move(ptr));
     }
+}
+
+void ResetDefaultHotkeys(const char* iniPath) {
+    std::vector<Hotkey> snapshots;
+    {
+        std::lock_guard<std::mutex> lock(g_hotkeyMutex);
+        g_recordingKey = false;
+        g_captureKeyName.clear();
+        g_hotkeyLookup.clear();
+        for (const auto& h : g_allHotkeys) {
+            h->vk_code     = h->default_vk;
+            h->block_input = h->default_block;
+            h->shift       = h->default_shift;
+            h->ctrl        = h->default_ctrl;
+            h->alt         = h->default_alt;
+            h->key         = MakeKeyString(h->vk_code, h->shift, h->ctrl, h->alt);
+            h->dirty       = false;
+            g_hotkeyLookup[h->key] = h.get();
+            snapshots.push_back(*h);
+        }
+    }
+    for (const Hotkey& h : snapshots)
+        h.Save(iniPath);
+}
+
+void FlushDirtyHotkeys(const char* iniPath) {
+    std::vector<Hotkey> toSave;
+    {
+        std::lock_guard<std::mutex> lock(g_hotkeyMutex);
+        for (const auto& h : g_allHotkeys) {
+            if (h->dirty) {
+                h->dirty = false;
+                toSave.push_back(*h);
+            }
+        }
+    }
+    for (const Hotkey& h : toSave)
+        h.Save(iniPath);
+}
+
+void DrawHotkeysWindow(bool* open, const char* iniPath) {
+    if (!open || !*open) return;
+
+    ImGui::Begin("Hotkeys", open,
+                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+
+    ImGui::TextDisabled("Click a key to rebind (press Esc to cancel).");
+
+    if (ImGui::BeginTable("HotkeysTable", 4,
+                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX)) {
+        ImGui::TableSetupColumn("Action");
+        ImGui::TableSetupColumn("Key");
+        ImGui::TableSetupColumn("Modifiers");
+        ImGui::TableSetupColumn("Block");
+        ImGui::TableHeadersRow();
+
+        for (const auto& ptr : g_allHotkeys) {
+            Hotkey* h = ptr.get();
+            int curVk = 0;
+            bool curShift = false;
+            bool curCtrl = false;
+            bool curAlt = false;
+            bool curBlock = false;
+            bool recordingThis = false;
+            {
+                std::lock_guard<std::mutex> lock(g_hotkeyMutex);
+                curVk         = h->vk_code;
+                curShift      = h->shift;
+                curCtrl       = h->ctrl;
+                curAlt        = h->alt;
+                curBlock      = h->block_input;
+                recordingThis = g_recordingKey && (g_captureKeyName == h->section);
+            }
+
+            ImGui::TableNextRow();
+            ImGui::PushID(h->section.c_str());
+
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(h->label.c_str());
+
+            ImGui::TableSetColumnIndex(1);
+            const char* btnLabel = recordingThis ? "Press a key..." : KeyName(static_cast<UINT>(curVk));
+            const bool startRecording = ImGui::Button(btnLabel, ImVec2(100.0f, 0.0f));
+
+            ImGui::TableSetColumnIndex(2);
+            bool modChanged = false;
+            modChanged |= ImGui::Checkbox("Shift", &curShift);
+            ImGui::SameLine();
+            modChanged |= ImGui::Checkbox("Ctrl", &curCtrl);
+            ImGui::SameLine();
+            modChanged |= ImGui::Checkbox("Alt", &curAlt);
+
+            ImGui::TableSetColumnIndex(3);
+            const bool blockChanged = ImGui::Checkbox("##block", &curBlock);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Prevent BYOND from also receiving this key");
+
+            ImGui::PopID();
+
+            bool shouldSave = false;
+            Hotkey snapshot;
+            if (startRecording || modChanged || blockChanged) {
+                std::lock_guard<std::mutex> lock(g_hotkeyMutex);
+                if (startRecording) {
+                    g_recordingKey   = true;
+                    g_captureKeyName = h->section;
+                }
+                if (modChanged || blockChanged) {
+                    h->shift       = curShift;
+                    h->ctrl        = curCtrl;
+                    h->alt         = curAlt;
+                    h->block_input = curBlock;
+                    ReindexHotkeyLocked(h);
+                    h->dirty   = false;
+                    snapshot   = *h;
+                    shouldSave = true;
+                }
+            }
+            if (shouldSave)
+                snapshot.Save(iniPath);
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button("Reset hotkeys to defaults"))
+        ResetDefaultHotkeys(iniPath);
+
+    ImGui::End();
 }
 
 bool RunHotkey(const Hotkey& h) {
@@ -261,15 +359,25 @@ bool RunHotkey(const Hotkey& h) {
 bool TryCaptureHotkey(DWORD vk) {
     std::lock_guard<std::mutex> lock(g_hotkeyMutex);
     if (!g_recordingKey) return false;
-    if (vk) {
-        const auto it = g_hotkeyLookup.find(g_captureKeyName);
-        if (it != g_hotkeyLookup.end())
-            it->second->vk_code = static_cast<int>(vk);
+    if (!vk || IsModifierVk(vk)) return true;
+
+    if (vk == VK_ESCAPE) {
         g_recordingKey = false;
         g_captureKeyName.clear();
         return true;
     }
-    return false;
+
+    for (const auto& h : g_allHotkeys) {
+        if (h->section == g_captureKeyName) {
+            h->vk_code = static_cast<int>(vk);
+            ReindexHotkeyLocked(h.get());
+            h->dirty = true;
+            break;
+        }
+    }
+    g_recordingKey = false;
+    g_captureKeyName.clear();
+    return true;
 }
 
 bool DispatchHotkey(DWORD vk, bool shift, bool ctrl, bool alt) {

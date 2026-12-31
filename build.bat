@@ -1,5 +1,5 @@
 @echo off
-rem Builds out\<Config>\hourai.dll (32-bit x86) incrementally via MSBuild.
+rem Builds out\<Config>\byondred.dll and self-contained out\<Config>\byondred.exe (32-bit x86) via MSBuild.
 rem Usage:
 rem   build.bat [Release|Debug] [build|rebuild|clean]
 rem Optional env vars:
@@ -44,7 +44,10 @@ if not defined MSBUILD (
   exit /b 1
 )
 
-"%MSBUILD%" hourai.vcxproj /t:%TARGET% /p:Configuration=%CONFIG% /p:Platform=Win32 /m /nr:false /nologo /v:minimal
+"%MSBUILD%" byondred.sln /t:%TARGET% /p:Configuration=%CONFIG% /p:Platform=Win32 /m /nr:false /nologo /v:minimal
 if errorlevel 1 exit /b %ERRORLEVEL%
 
-if /i not "%TARGET%"=="Clean" echo Built out\%CONFIG%\hourai.dll
+if /i not "%TARGET%"=="Clean" (
+  echo Built out\%CONFIG%\byondred.dll
+  echo Built out\%CONFIG%\byondred.exe
+)

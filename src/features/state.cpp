@@ -6,6 +6,7 @@
 
 bool             g_cheatEnabled = true;
 bool             g_enableSpoof = true;
+bool             g_randomizeHashEachLaunch = false;
 bool             g_uiAutoStart = false;
 bool             g_didRedirect = false;
 bool             g_haveCursor = false;
@@ -40,6 +41,7 @@ BYTE  g_storedLightByte = 0;
 bool  g_disableCloak = false;
 bool  g_showMobListPanel = false;
 bool  g_showHelpOpen = false;
+bool  g_showSettingsPanel = false;
 bool  g_hotkeyEditorUi = false;
 bool  g_hlFriends = true;
 float g_fontScale = 1.0f;

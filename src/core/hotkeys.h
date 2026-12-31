@@ -13,31 +13,42 @@
 #include <vector>
 
 struct Hotkey {
-    std::string section;     // hotkey name (e.g. "aimbot")
-    std::string key;         // to_string(vk)+to_string(shift)+to_string(ctrl)+to_string(alt)
+    std::string section;       // INI section name (e.g. "aimbot")
+    std::string label;         // human-readable label for the UI
+    std::string key;           // to_string(vk)+to_string(shift)+to_string(ctrl)+to_string(alt)
     int         vk_code = 0;
     bool        block_input = false;
     bool        shift = false;
     bool        ctrl = false;
     bool        alt = false;
+    bool        dirty = false;
+
+    int         default_vk = 0;
+    bool        default_block = false;
+    bool        default_shift = false;
+    bool        default_ctrl = false;
+    bool        default_alt = false;
 
     Hotkey() = default;
-    Hotkey(const std::string& name, int vk, bool block, bool sh)
-        : section(name), vk_code(vk), block_input(block), shift(sh) {}
+    Hotkey(const std::string& name, const std::string& displayLabel, int vk, bool block, bool sh)
+        : section(name), label(displayLabel), vk_code(vk), block_input(block), shift(sh),
+          default_vk(vk), default_block(block), default_shift(sh) {}
 
     void Save(const char* iniPath) const;
     void Load(const char* iniPath);
-    void DrawEditor(const char* iniPath);
 };
 
-extern std::mutex                              g_hotkeyMutex;
-extern bool                                    g_recordingKey;
-extern std::string                             g_captureKeyName;
+extern std::mutex                               g_hotkeyMutex;
+extern bool                                     g_recordingKey;
+extern std::string                              g_captureKeyName;
 extern std::unordered_map<std::string, Hotkey*> g_hotkeyLookup;
-extern std::vector<std::unique_ptr<Hotkey>>    g_allHotkeys;
+extern std::vector<std::unique_ptr<Hotkey>>     g_allHotkeys;
 
 const char* KeyName(UINT vk);
 void        CreateDefaultHotkeys(const char* iniPath);
+void        ResetDefaultHotkeys(const char* iniPath);
+void        FlushDirtyHotkeys(const char* iniPath);
+void        DrawHotkeysWindow(bool* open, const char* iniPath);
 bool        RunHotkey(const Hotkey& h);
 bool        TryCaptureHotkey(DWORD vk);
 bool        DispatchHotkey(DWORD vk, bool shift, bool ctrl, bool alt);

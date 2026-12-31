@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <unordered_set>
@@ -15,11 +16,103 @@
 #include "features/aimbot.h"
 #include "features/state.h"
 
+namespace {
+
+void DrawSettingsWindow(bool* open) {
+    if (!open || !*open) return;
+
+    static char hashInput[0x21]{};
+    static bool hashInputInitialized = false;
+    static std::string spooferStatus;
+    if (!hashInputInitialized) {
+        strncpy_s(hashInput, sizeof(hashInput), g_activeHashStr, _TRUNCATE);
+        hashInputInitialized = true;
+    }
+
+    ImGui::Begin("Settings & Spoofer", open,
+                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
+
+    ImGui::SeparatorText("Config File");
+    ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + 420.0f);
+    if (g_config.path.empty()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f),
+                           "Running in-memory only (no writable config path found).");
+    } else {
+        ImGui::Text("Path: %s", g_config.path.c_str());
+    }
+    ImGui::PopTextWrapPos();
+
+    if (!g_config.path.empty()) {
+        if (ImGui::Button("Open byondred.ini")) OpenConfigFile();
+        ImGui::SameLine();
+        if (ImGui::Button("Open folder")) OpenConfigFolder();
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Reset settings")) {
+        ResetSettingsToDefaults();
+        spooferStatus = "Settings reset to defaults.";
+    }
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("General");
+    ImGui::SliderFloat("Font scale", &g_fontScale, 0.5f, 4.0f, "%.2f");
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        g_config.SetFloat("font-size", g_fontScale);
+
+    if (ImGui::Checkbox("Auto-inject UI on launch (next launch)", &g_uiAutoStart))
+        g_config.SetBool("autoinject-ui", g_uiAutoStart);
+    if (ImGui::Checkbox("Enable gameplay hooks (next launch)", &g_cheatEnabled))
+        g_config.SetBool("cheat-enabled", g_cheatEnabled);
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("CID Spoofer");
+    if (ImGui::Checkbox("Enable CID spoofer", &g_enableSpoof))
+        g_config.SetBool("spoofer-enabled", g_enableSpoof);
+    if (ImGui::Checkbox("Randomize hash on every launch", &g_randomizeHashEachLaunch))
+        g_config.SetBool("randomize-hash-each-launch", g_randomizeHashEachLaunch);
+
+    ImGui::Text("Active hash: %s", g_activeHashStr[0] ? g_activeHashStr : "(none)");
+    ImGui::Text("Active CID:  %u", ComputeCidFromHash(g_activeHashStr));
+
+    ImGui::SetNextItemWidth(260.0f);
+    ImGui::InputText("MD5 hash", hashInput, sizeof(hashInput), ImGuiInputTextFlags_CharsHexadecimal);
+    ImGui::SameLine();
+    if (ImGui::Button("Apply")) {
+        if (SetSpooferHash(hashInput, true)) {
+            strncpy_s(hashInput, sizeof(hashInput), g_activeHashStr, _TRUNCATE);
+            char msg[96]{};
+            std::snprintf(msg, sizeof(msg), "Saved hash (CID %u).", ComputeCidFromHash(g_activeHashStr));
+            spooferStatus = msg;
+        } else {
+            spooferStatus = "Hash must be exactly 32 hex characters.";
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Randomize")) {
+        const std::string fresh = GenerateRandomMd5Hash();
+        SetSpooferHash(fresh.c_str(), true);
+        strncpy_s(hashInput, sizeof(hashInput), g_activeHashStr, _TRUNCATE);
+        char msg[96]{};
+        std::snprintf(msg, sizeof(msg), "Generated new hash (CID %u).", ComputeCidFromHash(g_activeHashStr));
+        spooferStatus = msg;
+    }
+
+    ImGui::TextDisabled("Spoofer changes apply on next server connect or launch.");
+    if (!spooferStatus.empty())
+        ImGui::TextWrapped("%s", spooferStatus.c_str());
+
+    ImGui::End();
+}
+
+} // namespace
+
 void DrawMainMenu() {
     static bool debug = false;
     static bool showConsole = false;
 
-    ImGui::Begin("Hourai ver. 4.15.1667", nullptr,
+    FlushDirtyHotkeys(g_config.path.c_str());
+
+    ImGui::Begin("ByondRedemption 1.0.1667", nullptr,
                  ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoResize);
 
@@ -32,12 +125,18 @@ void DrawMainMenu() {
 
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("Options")) {
-            ImGui::MenuItem("Debug", "", &debug);
-            ImGui::MenuItem("Console", "", &showConsole);
-            ImGui::MenuItem("Non-Alive target restriction", "", &g_aliveOnly);
+            ImGui::MenuItem("Settings & Spoofer", "", &g_showSettingsPanel);
+            ImGui::MenuItem("Hotkeys", "", &g_hotkeyEditorUi);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Non-Alive target restriction", "", &g_aliveOnly))
+                g_config.SetBool("alive-only", g_aliveOnly);
             if (ImGui::MenuItem("Safeguard", "", &g_safeguard))
-                g_config.Set("safeguard", g_safeguard ? "1" : "0");
-            ImGui::MenuItem("Sort mobs", "", &g_sortMobsByIdFlag);
+                g_config.SetBool("safeguard", g_safeguard);
+            if (ImGui::MenuItem("Sort mobs", "", &g_sortMobsByIdFlag))
+                g_config.SetBool("sort-mobs", g_sortMobsByIdFlag);
+            ImGui::Separator();
+            ImGui::MenuItem("Console", "", &showConsole);
+            ImGui::MenuItem("Debug", "", &debug);
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
@@ -47,59 +146,66 @@ void DrawMainMenu() {
     ImGui::Checkbox("Redirect click to nearest mob (aka aimbot)", &g_autoAim);
     ImGui::TextUnformatted("in 2N+1x2N+1 square around cursor (respects selected target)");
     ImGui::SliderInt("Aimbot radius", &g_redirectRadius, 0, 7);
-    ImGui::Checkbox("Highlight aimbot", &g_hlAimbotEnabled);
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        g_config.SetInt("aimbot-radius", g_redirectRadius);
+    if (ImGui::Checkbox("Highlight aimbot", &g_hlAimbotEnabled))
+        g_config.SetBool("highlight-aimbot", g_hlAimbotEnabled);
+
     ImGui::Checkbox("Autoclicker", &g_autoClickMode);
     ImGui::SliderInt("Autoclicker delay, ms:", &g_clickDelayMs, 50, 1500);
-    ImGui::Checkbox("Hold-LMB autoclicker activation", &g_holdPrimaryEnabled);
-    ImGui::Checkbox("Require target for aimbot/clicker", &g_needTarget);
-    ImGui::Checkbox("Hold Mouse4/5 for aimbot", &g_holdSideMouseReq);
-    ImGui::Checkbox("Enable target select", &g_targetSelectEnabled);
-    ImGui::Checkbox("Alt+LMB target select", &g_altLmbSelectEnabled);
+    if (ImGui::IsItemDeactivatedAfterEdit())
+        g_config.SetInt("autoclicker-delay", g_clickDelayMs);
+    if (ImGui::Checkbox("Hold-LMB autoclicker activation", &g_holdPrimaryEnabled))
+        g_config.SetBool("hold-lmb-autoclick", g_holdPrimaryEnabled);
+    if (ImGui::Checkbox("Require target for aimbot/clicker", &g_needTarget))
+        g_config.SetBool("require-target", g_needTarget);
+    if (ImGui::Checkbox("Hold Mouse4/5 for aimbot", &g_holdSideMouseReq))
+        g_config.SetBool("hold-mouse45-aimbot", g_holdSideMouseReq);
+    if (ImGui::Checkbox("Enable target select", &g_targetSelectEnabled))
+        g_config.SetBool("target-select", g_targetSelectEnabled);
+    if (ImGui::Checkbox("Alt+LMB target select", &g_altLmbSelectEnabled))
+        g_config.SetBool("alt-lmb-select", g_altLmbSelectEnabled);
 
     if (ImGui::Button(g_fullBright ? "Disable fullbright" : "Enable fullbright"))
         ToggleFullbright();
     if (ImGui::Button("Toggle Vision"))
         SightToggle();
-    ImGui::Checkbox("Uncloak mobs", &g_disableCloak);
+    if (ImGui::Checkbox("Uncloak mobs", &g_disableCloak))
+        g_config.SetBool("uncloak-mobs", g_disableCloak);
     ImGui::Checkbox("Mobs/Friends list", &g_showMobListPanel);
-    if (ImGui::Button("Help/Controls"))
-        g_showHelpOpen = true;
+
+    if (ImGui::Button("Settings & Spoofer")) g_showSettingsPanel = true;
+    ImGui::SameLine();
+    if (ImGui::Button("Edit hotkeys")) g_hotkeyEditorUi = true;
+    ImGui::SameLine();
+    if (ImGui::Button("Help/Controls")) g_showHelpOpen = true;
 
     if (g_showHelpOpen) {
         ImGui::Begin("Notice", &g_showHelpOpen,
                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoResize);
-        ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + 400.0f);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + 420.0f);
         ImGui::TextUnformatted("Tested on local builds: Colonial Marines, Monkeystation, Aurora\n");
         ImGui::TextUnformatted("Please don't use this to compensate for lack of skill.\n");
         ImGui::TextUnformatted("\n");
-        ImGui::TextUnformatted("Pause: Toggles between NORMAL/THERMALS/XRAY/ESP\n");
-        ImGui::TextUnformatted("Scroll Lock: Toggles autoclicker\n");
-        ImGui::TextUnformatted("Insert: Toggles Fullbright\n");
-        ImGui::TextUnformatted("Home: Toggles click redirection\n");
-        ImGui::TextUnformatted("Shift + Home: Hide/Show GUI\n");
-        ImGui::TextUnformatted("MMB (Middle Mouse Button): Select target mob for autoclicker/redirect, or reset target if no mob was clicked\n");
+        ImGui::TextUnformatted("Default Hotkeys (rebindable via Edit hotkeys):\n");
+        ImGui::TextUnformatted("  Pause: Toggle NORMAL / THERMALS / XRAY / ESP\n");
+        ImGui::TextUnformatted("  Scroll Lock: Toggle autoclicker\n");
+        ImGui::TextUnformatted("  Insert: Toggle Fullbright\n");
+        ImGui::TextUnformatted("  Home: Toggle click redirection\n");
+        ImGui::TextUnformatted("  Shift + Home: Hide/Show GUI\n");
+        ImGui::TextUnformatted("  MMB: Select target mob for autoclicker/redirect, or reset target\n");
         ImGui::TextUnformatted("\n");
-        ImGui::TextUnformatted("There are some additional options in Menu tab, like Console and some Debug info. Safeguard option is used to restrict "
-                               "aimbot from targeting unclickable/completely invisible mobs, disabled by default, persistent. You can also change "
-                               "font-scale of UI (persistent) if the Debug option is ticked.\n");
+        ImGui::TextUnformatted("Settings, hotkeys, and CID spoofer controls are saved automatically to byondred.ini "
+                               "(typically in Documents\\BYOND\\byondred.ini). Use Settings & Spoofer to edit your "
+                               "hash, toggle randomize-on-launch, adjust font scale, or open byondred.ini directly.\n");
         ImGui::TextUnformatted("\n");
-        ImGui::TextUnformatted("Spoofer controls are in hourai.ini file in your dreamseeker.exe location. MD5 hash should be 32 hex chars long.\n");
-        ImGui::TextUnformatted("If you set the md5 hash to \"0\", it will keep generating new hash every launch. If you set it to \"1\", it will "
-                               "write the new hash into config and keep using that for next launches.\n");
-        ImGui::TextUnformatted("\n");
-        ImGui::TextUnformatted("Unless the CID reverser was enabled at compile time, the \"target-cid\" option will not do anything. The version "
-                               "with it will have \"+\" sign in GUI title.\n");
-        ImGui::TextUnformatted("If you set the target-cid to 0, it will use the md5 hash, otherwise it will reverse the hash from CID you provided.\n");
-        ImGui::TextUnformatted("Warning! Reversing the hash takes a while, so your game will launch with delay. After the reversal, the hash is "
-                               "cached in config, and unless you change target-cid, next launches will check the validity of cached version "
-                               "and if the cached hash corresponds to entered CID, it will just use it instead.");
+        ImGui::TextUnformatted("Safeguard (in Options) restricts the aimbot from targeting unclickable or "
+                               "completely invisible mobs.");
         ImGui::PopTextWrapPos();
         if (ImGui::Button("OK")) g_showHelpOpen = false;
         ImGui::End();
     }
-
-    if (ImGui::Button("Edit hotkeys")) g_hotkeyEditorUi = true;
 
     ImGui::TextUnformatted("Selected target:");
     ImGui::Text("%s", CidName(g_selected.kind, g_selected.id));
@@ -111,8 +217,6 @@ void DrawMainMenu() {
     }
 
     if (debug) {
-        if (ImGui::DragFloat("font size:", &g_fontScale, 0.1f, 0.5f, 4.0f))
-            g_config.Set("font-size", std::to_string(g_fontScale));
         const double perObj = g_trackedWrappersLive > 0
                                   ? g_buildTimer.Average() / static_cast<double>(g_trackedWrappersLive)
                                   : 0.0;
@@ -127,7 +231,8 @@ void DrawMainMenu() {
         playerId >>= 32;
 
         ImGui::Begin("Mobs List", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
-        ImGui::Checkbox("Highlight friends", &g_hlFriends);
+        if (ImGui::Checkbox("Highlight friends", &g_hlFriends))
+            g_config.SetBool("highlight-friends", g_hlFriends);
         ImGui::Checkbox("Aimbot", &g_autoAim);
         if (ImGui::Button("Clear friends list", ImVec2(0, 0))) g_friends.clear();
 
@@ -190,11 +295,6 @@ void DrawMainMenu() {
         ImGui::End();
     }
 
-    if (g_hotkeyEditorUi) {
-        ImGui::Begin("Hotkeys", &g_hotkeyEditorUi,
-                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
-        for (const auto& r : g_allHotkeys)
-            r->DrawEditor(g_config.path.c_str());
-        ImGui::End();
-    }
+    DrawSettingsWindow(&g_showSettingsPanel);
+    DrawHotkeysWindow(&g_hotkeyEditorUi, g_config.path.c_str());
 }

@@ -559,13 +559,13 @@ HRESULT __stdcall hkPresent(IDirect3DDevice9* dev, const RECT* a, const RECT* b,
 DWORD WINAPI UiThread(LPVOID) {
     Log("%s Created UI thread");
     if (g_uiAutoStart) Sleep(8000);
-    else               MessageBoxA(nullptr, "click OK once fully loaded and in fullscreen", "load", 0);
+    else               MessageBoxA(nullptr, "Click OK once fully loaded and in fullscreen", "ByondRedemption", 0);
 
     kiero::Status::Enum st = kiero::init(kiero::RenderType::D3D9);
     while (st != kiero::Status::Success) {
         if (st == kiero::Status::AlreadyInitializedError) return 1;
-        MessageBoxA(nullptr, "uierror", "uierror", 0);
-        MessageBoxA(nullptr, "click OK once fully loaded and in fullscreen", "load", 0);
+        MessageBoxA(nullptr, "Failed to initialize D3D9 overlay", "ByondRedemption", MB_ICONERROR);
+        MessageBoxA(nullptr, "Click OK once fully loaded and in fullscreen", "ByondRedemption", 0);
         st = kiero::init(kiero::RenderType::D3D9);
     }
     kiero::bind(16, reinterpret_cast<void**>(&oReset),   reinterpret_cast<void*>(hkReset));
